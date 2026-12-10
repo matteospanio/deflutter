@@ -1,0 +1,10 @@
+/* the screenshots are 1500 pixels wide: give the text column room for them */
+.wy-nav-content { max-width: 1100px; }
+.rst-content img { border-radius: 4px; }
+.rst-content figure, .rst-content .figure { margin: 1.2em 0 1.6em; }
+.rst-content figure img { box-shadow: 0 1px 6px rgba(0, 0, 0, .25); }
+.rst-content figcaption, .rst-content .caption-text { font-style: italic; color: #555; }
+.rst-content kbd, .rst-content .kbd { background: #f4f4f4; border: 1px solid #bbb; border-bottom-width: 2px;
+    border-radius: 3px; padding: 0 .35em; font-size: 85%; white-space: nowrap; }
+.rst-content .guilabel { background: #fff3e2; border: 1px solid #ffb866; }
+.rst-content table.docutils td, .rst-content table.docutils th { white-space: normal; }
