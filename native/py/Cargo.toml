@@ -1,0 +1,16 @@
+[package]
+name = "deflutter-py"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "PyO3 bindings of deflutter-core (the deflutter._native module)"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+deflutter-core = { path = "../core" }
+half = "2"
+numpy = { version = "0.30", features = ["half"] }
+pyo3 = "0.30"

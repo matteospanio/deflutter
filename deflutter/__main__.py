@@ -3,12 +3,10 @@
 Absolute imports, so the file also works as a top-level script in the frozen (PyInstaller) build.
 `--smoke-test` builds the main window and quits: CI uses it to check that a packaged binary starts.
 """
-import multiprocessing
 import sys
 
 
 def main():
-    multiprocessing.freeze_support()  # frozen builds start worker processes through this entry point
     import pyqtgraph as pg
     from PySide6 import QtCore, QtWidgets
 
@@ -28,7 +26,7 @@ def main():
         win = MainWindow(data_dir=QtCore.QDir.tempPath() + "/deflutter-smoke-test")
         QtCore.QTimer.singleShot(0, app.quit)
         app.exec()
-        # two separate events -> rendered by worker processes: checks multiprocessing in frozen builds
+        # two separate events through the Rust kernels: checks that the native module ships in the build
         x = audio.synth(audio.PROFILES["multi"], dur=20.0)
         t = np.linspace(0, 20, 2000)
         y, regions = correction.render(x, 48000, t, audio.PROFILES["multi"](t), [(2.5, 6.5), (8, 12)])

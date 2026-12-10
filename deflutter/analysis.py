@@ -1,45 +1,61 @@
 """Signal analysis (doc §3.1-3.3): STFT, reference tracking, nominal f0, anomaly detection and profiles.
 
 Deviations are relative: e(t) = f_obs(t) / f0 - 1, and the correction ratio is r(t) = 1 + e_hat(t).
-Pure NumPy/SciPy (no Qt), so the same code runs in GUI worker threads and in the tests.
-`progress` arguments are optional callables taking a 0..1 fraction; they may raise to cancel.
+NumPy/SciPy plus the Rust tracker (deflutter._native), no Qt, so the same code runs in GUI worker threads
+and in the tests. `progress` arguments are optional callables taking a 0..1 fraction; they may raise to
+cancel.
 """
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from scipy import fft, ndimage, signal
-from scipy.interpolate import make_smoothing_spline
+
+from . import _native
 
 MAD_TO_SIGMA = 1.4826
+CENT = 2 ** (1 / 1200) - 1  # one cent as a relative deviation (0.058 %): below any audible wow
 
 
 def cents(e):
     return 1200 * np.log2(1 + np.asarray(e))
 
 
+def auto_params(sr):
+    """Analysis settings for a sample rate: slices of about 85 ms whatever the rate (4096 points at
+    44.1/48 kHz, 8192 at 96 kHz, 16384 at 192 kHz), one measurement every eighth of a slice."""
+    # ponytail: a rule, not a search. If files turn up where it picks the wrong tones, analyse an
+    # excerpt at the neighbouring sizes and keep the one whose references agree best.
+    n_fft = int(2 ** np.clip(np.round(np.log2(0.085 * sr)), 11, 15))
+    return dict(n_fft=n_fft, hop=n_fft // 8)
+
+
 def stft_db(x, sr, n_fft=8192, hop=1024, window="hann", t0=0.0, t1=None, fmin=0.0, fmax=None,
             max_cells=200_000_000, block=1024, progress=None):
-    """Magnitude STFT (dB re full-scale sine) of mono x between t0 and t1, keeping bins in [fmin, fmax].
+    """Magnitude STFT (dB re full-scale sine) of x between t0 and t1, keeping bins in [fmin, fmax].
 
-    Returns (times, freqs, db[frames, bins]) with times = absolute frame centers in seconds; db is float16
-    (0.06 dB resolution, plenty for peak picking) and the hop is raised if frames*bins would exceed
-    max_cells, which bounds memory on long selections. FFTs are computed in blocks of frames, each
-    block multi-threaded (scipy.fft workers=-1).
+    x is mono [samples] or [samples, channels]; channels are mixed to mono block by block, so long
+    multichannel files need no full-length mono copy. Returns (times, freqs, db[frames, bins]) with
+    times = absolute frame centers in seconds; db is float16 (0.06 dB resolution, plenty for peak picking)
+    and the hop is raised if frames*bins would exceed max_cells, which bounds memory on long selections.
+    FFTs are computed in blocks of frames, each block multi-threaded (scipy.fft workers=-1).
     """
     a = int(round(t0 * sr))
     seg = x[a:len(x) if t1 is None else int(round(t1 * sr))]
     if len(seg) < n_fft:
-        seg = np.pad(seg, (0, n_fft - len(seg)))
+        seg = np.pad(seg, [(0, n_fft - len(seg))] + [(0, 0)] * (seg.ndim - 1))
     freqs = np.fft.rfftfreq(n_fft, 1 / sr)
     k0 = np.searchsorted(freqs, fmin)
     k1 = np.searchsorted(freqs, sr / 2 if fmax is None else fmax, side="right")
     hop = max(hop, int(np.ceil((len(seg) - n_fft) * (k1 - k0) / max_cells)))
-    frames = np.lib.stride_tricks.sliding_window_view(seg, n_fft)[::hop]
+    frames = np.lib.stride_tricks.sliding_window_view(seg, n_fft, axis=0)[::hop]  # (frames[, ch], n_fft)
     win = signal.get_window(window, n_fft).astype(np.float32)
     scale = 2 / win.sum()
     db = np.empty((len(frames), k1 - k0), np.float16)
     for i in range(0, len(frames), block):
-        spec = fft.rfft(frames[i:i + block] * win, axis=-1, workers=-1)[:, k0:k1]
+        fr = frames[i:i + block]
+        fr = fr.mean(axis=1) if fr.ndim == 3 else fr
+        spec = fft.rfft(fr * win, axis=-1, workers=-1)[:, k0:k1]
         db[i:i + block] = 20 * np.log10(np.abs(spec) * scale + 1e-9)
         if progress:
             progress(min(1.0, (i + block) / len(frames)))
@@ -87,43 +103,13 @@ def track(freqs, db, center, search_pct=15.0, step_pct=0.5, min_conf_db=6.0, sti
     noise peaks, candidates pay stick_db per bin of distance from the last estimate, and after a
     dropout (window widened up to 4x) re-locking needs relock_db more confidence. Peaks are refined by
     parabolic interpolation on the dB values. Confidence = peak minus the median level of the search
-    band; frames below min_conf_db are NaN.
+    band; frames below min_conf_db are NaN. db must be the float16 output of stft_db.
+
+    Runs in Rust (deflutter-core, a port of the NumPy original in tests/reference.py) with the GIL
+    released, so several tones can be tracked in parallel threads.
     """
-    n, nb = db.shape
-    df, f_lo = freqs[1] - freqs[0], freqs[0]
-    kc = int((center - f_lo) / df)  # search band: +-search_pct, but at least +-8 bins
-    g0 = max(min(int((center * (1 - search_pct / 100) - f_lo) / df), kc - 8), 1)
-    g1 = min(max(int(np.ceil((center * (1 + search_pct / 100) - f_lo) / df)), kc + 8), nb - 2)
-    f_obs, conf = np.full(n, np.nan), np.zeros(n)
-    if g1 - g0 < 4 or n == 0:
-        return f_obs, conf
-    band = db[:, g0:g1 + 1:max(1, (g1 - g0) // 64)]  # <= ~64 bins are plenty for a noise floor
-    noise = np.median(band.astype(np.float32), axis=1)
-
-    def peak(m, est, miss):
-        half = max(est * step_pct / 100 * min(1 + miss, 4), 4 * df)
-        a = max(int((est - half - f_lo) / df), g0)
-        b = min(int(np.ceil((est + half - f_lo) / df)), g1)
-        bins = np.arange(a, b + 1)
-        k = a + int(np.argmax(db[m, a:b + 1] - stick_db * np.abs(bins - (est - f_lo) / df)))
-        y0, y1, y2 = db[m, k - 1:k + 2].astype(np.float32)
-        conf[m] = y1 - noise[m]
-        if conf[m] >= min_conf_db + (relock_db if miss else 0) and a < k < b:
-            f_obs[m] = f_lo + (k + float(_parabolic(y0, y1, y2))) * df
-
-    half = max(center * step_pct / 100, 4 * df)
-    a, b = max(int((center - half - f_lo) / df), g0), min(int((center + half - f_lo) / df), g1)
-    if seed is None:
-        seed = int(np.argmax(db[:, a:b + 1].max(axis=1).astype(np.float32) - noise))
-    for frames in (range(seed, n), range(seed - 1, -1, -1)):
-        est, miss = center, 0
-        for m in frames:
-            peak(m, est, miss)
-            if np.isfinite(f_obs[m]):
-                est, miss = f_obs[m], 0
-            else:
-                miss += 1
-    return f_obs, conf
+    return _native.track(db, float(freqs[0]), float(freqs[1] - freqs[0]), float(center), search_pct, step_pct,
+                         min_conf_db, stick_db, relock_db, seed)
 
 
 def classify(f_obs, f0, min_valid=0.6, max_jitter=5e-4, min_dev=2e-3):
@@ -152,8 +138,10 @@ def propose_references(freqs, db, prominence_db=6.0, search_pct=15.0, max_n=12, 
     are dropped. Returns [dict(center, f0, f_obs, conf, kind)].
     """
     refs = []
-    for c in find_candidates(freqs, db, prominence_db, max_candidates):
-        f_obs, conf = track(freqs, db, c, search_pct)
+    cands = find_candidates(freqs, db, prominence_db, max_candidates)
+    with ThreadPoolExecutor() as ex:  # the Rust tracker releases the GIL
+        tracks = list(ex.map(lambda c: track(freqs, db, c, search_pct), cands))
+    for c, (f_obs, conf) in zip(cands, tracks):
         f0 = estimate_f0(f_obs)
         if not np.isfinite(f0) or any(abs(f0 / r["f0"] - 1) < 5e-3 for r in refs):
             continue
@@ -177,6 +165,43 @@ def estimate_f0(f_obs, k_off=2.0):
     e = f / f0 - 1
     stable = np.abs(e) <= max(k_off * robust_sigma(e), 1e-5)
     return float(np.median(f[stable])) if stable.any() else f0
+
+
+def hand_curve(points, t):
+    """A reference drawn by hand: straight segments through the control points [(seconds, Hz)],
+    evaluated on t; NaN outside them and with fewer than two points."""
+    # ponytail: straight segments, rounded only by the profile smoothing; a spline if sparse
+    # hand-drawn curves ever need to be smooth by themselves
+    p = np.array(sorted(map(tuple, points)), float).reshape(-1, 2)
+    if len(p) < 2:
+        return np.full(len(t), np.nan)
+    return np.interp(t, p[:, 0], p[:, 1], left=np.nan, right=np.nan)
+
+
+def hand_points(t, f_obs, smooth=0.0, tol=CENT / 2):
+    """Control points [[seconds, Hz]] for hand_curve that reproduce a tracked curve within `tol`
+    (relative), after the `smooth` seconds low-pass the profiles apply anyway. Douglas-Peucker on
+    the vertical distance: few points where the tone is steady, more where it bends."""
+    ok = np.isfinite(f_obs)
+    t, y = t[ok], f_obs[ok]
+    if len(t) < 2:
+        return np.c_[t, y].tolist()
+    if smooth > 0:
+        y = _lowpass(y, float(np.median(np.diff(t))), 1 / (2 * np.pi * smooth))
+    tol *= float(np.median(y))
+    keep = np.zeros(len(t), bool)
+    keep[[0, -1]] = True
+    stack = [(0, len(t) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        d = np.abs(y[a + 1:b] - np.interp(t[a + 1:b], t[[a, b]], y[[a, b]]))
+        k = int(np.argmax(d))
+        if d[k] > tol:
+            keep[a + 1 + k] = True
+            stack += [(a, a + 1 + k), (a + 1 + k, b)]
+    return np.c_[t[keep], y[keep]].tolist()
 
 
 def fill_gaps(e):
@@ -230,23 +255,42 @@ def detect_events(t, e, thr_on, thr_off, min_dur=0.1, gap=0.2, roll=0.15):
     return [tuple(map(float, ev)) for ev in out]
 
 
-def fit_profile(t, e, start, end, roll, smooth=0.0, open_ends=(False, False), span=(0.0, np.inf)):
+def leftover(t, e, spans):
+    """RMS deviation outside the spans: what a correction limited to them leaves in the audio."""
+    m = np.ones(len(t), bool)
+    for s, en in spans:
+        m &= (t < s) | (t > en)
+    return float(np.sqrt(np.mean(e[m] ** 2))) if m.any() else 0.0
+
+
+def _lowpass(y, dt, fc):
+    """Zero-phase 2nd-order Butterworth low-pass, |H|^2 = 1 / (1 + (f/fc)^4); y as is when fc is near the
+    frame-rate Nyquist or y is too short. O(n), so it stays instant on 30-minute curves."""
+    if fc >= 0.45 / dt or len(y) < 8:
+        return y
+    sos = signal.butter(2, fc, fs=1 / dt, output="sos")
+    return signal.sosfiltfilt(sos, y, padlen=min(len(y) - 1, int(np.ceil(1 / (fc * dt)))))
+
+
+def fit_profile(t, e, start, end, roll, smooth=0.0, open_ends=(False, False), span=(0.0, np.inf), drift=0.0):
     """Smooth deviation curve e_hat over [start, end], tapered to 0 at the edges (doc §3.3).
 
-    A smoothing spline keeps the profile from chasing tracker noise: smooth=0 lets GCV choose the
-    amount, otherwise `smooth` is the time scale in seconds that gets smoothed out. A raised-cosine
-    taper over the pre/post-roll forces r(t) = 1 at the event edges, except at an "open" end (the
-    event reaches the start/end of the file): there the profile is held flat out to `span` instead.
-    Returns (t_ev, e_hat).
+    A zero-phase low-pass keeps the profile from chasing tracker noise: `smooth` is the time scale in
+    seconds that gets smoothed out (cutoff 1 / (2 pi smooth): the response of a smoothing spline with
+    lam = smooth^4 / dt, without its cost), 0 = none. drift > 0 removes changes slower than `drift`
+    seconds from the profile, so only wow/flutter is corrected and slow speed drift is kept. A
+    raised-cosine taper over the pre/post-roll forces r(t) = 1 at the event edges, except at an "open"
+    end (the event reaches the start/end of the file): there the profile is held flat out to `span`
+    instead. Returns (t_ev, e_hat).
     """
     m = (t >= start) & (t <= end)
     tt, ee = t[m], e[m]
     if len(tt) >= 5:
         dt = tt[1] - tt[0]
-        try:  # lam ~ h^4 / dt gives an equivalent kernel width of about h
-            ee = make_smoothing_spline(tt, ee, lam=smooth ** 4 / dt if smooth > 0 else None)(tt)
-        except (ValueError, np.linalg.LinAlgError):
-            pass
+        if smooth > 0:
+            ee = _lowpass(ee, dt, 1 / (2 * np.pi * smooth))
+        if drift > 0:
+            ee = ee - _lowpass(ee, dt, 1 / drift)
     if not len(tt):
         return tt, ee
     left = np.inf if open_ends[0] else tt - start
@@ -261,27 +305,33 @@ def fit_profile(t, e, start, end, roll, smooth=0.0, open_ends=(False, False), sp
 
 
 def coherence(t, es, labels, e_comb, start, end, thr_off, tol=0.25, abs_tol=5e-4):
-    """Do all references deviate by the same ratio during the event? (global-model check, doc §2, §9)
+    """Do all references follow the same deviation curve during the event? (global-model check, doc §2, §9)
 
-    Compares each reference's mean deviation over the event core (|e_comb| > thr_off).
+    Over the event core (|e_comb| > thr_off), each reference's RMS distance from the per-frame median of
+    the references must stay within max(abs_tol, tol * RMS of that median). Curves are compared, not
+    means: over a continuous wow every reference averages ~0, whatever it really does.
     Returns (status, message) with status 'coherent', 'incoherent' or 'unverified'.
     """
     m = (t >= start) & (t <= end)
     core = m & (np.abs(e_comb) > thr_off)
     core = core if core.any() else m
-    means = {}
+    curves = {}
     for lab, e in zip(labels, es):
-        v = e[core & np.isfinite(e)]
-        if len(v) >= max(3, core.sum() // 4):  # needs to be tracked over a good part of the event
-            means[lab] = float(v.mean())
-    if len(means) < 2:
+        if np.isfinite(e[core]).sum() >= max(3, core.sum() // 4):  # tracked over a good part of the event
+            curves[lab] = e[core]
+    if len(curves) < 2:
         return "unverified", "only one usable reference: global deviation not verified"
-    vals = np.array(list(means.values()))
-    spread, ref = vals.max() - vals.min(), np.median(vals)
-    if spread <= max(abs_tol, tol * abs(ref)):
-        return "coherent", f"{len(means)} references agree ({cents(ref):+.1f} cents)"
-    detail = ", ".join(f"{lab}: {cents(v):+.1f}" for lab, v in means.items())
-    return "incoherent", f"references disagree (cents) - {detail}"
+    rms = lambda v: float(np.sqrt(np.nanmean(v ** 2)))  # noqa: E731
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # frames no reference tracked
+        ref = np.nanmedian(np.vstack(list(curves.values())), axis=0)
+        dist = {lab: rms(c - ref) for lab, c in curves.items()}
+        level = rms(ref)
+    if max(dist.values()) <= max(abs_tol, tol * level):
+        return "coherent", (f"{len(curves)} references agree (deviation {cents(level):.1f} cents RMS, "
+                            f"each within {cents(max(dist.values())):.1f})")
+    detail = ", ".join(f"{lab}: {cents(d):.1f}" for lab, d in dist.items())
+    return "incoherent", f"references disagree (RMS distance from their median, cents) - {detail}"
 
 
 def ratio_curve(t, profiles):

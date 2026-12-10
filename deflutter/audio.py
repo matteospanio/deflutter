@@ -22,18 +22,23 @@ def file_hash(path, chunk=1 << 20):
     return h.hexdigest()
 
 
-def export(path, x, sr, bit_depth="24"):
+def export(path, x, sr, bit_depth="24", block=1 << 20):
     """Write x [frames, channels] (format from the extension) and re-open it to verify it.
 
+    Written block by block, so a long file needs no full-length temporary copies.
     Returns the number of samples that had to be clipped (always 0 for 32-bit float).
     """
-    if not np.isfinite(x).all():
-        raise ValueError("signal contains NaN/Inf, refusing to export")
+    for i in range(0, len(x), block):
+        if not np.isfinite(x[i:i + block]).all():
+            raise ValueError("signal contains NaN/Inf, refusing to export")
     clipped = 0
-    if bit_depth != "32f":
-        clipped = int(np.count_nonzero(np.abs(x) > 1.0))
-        x = np.clip(x, -1.0, 1.0)
-    sf.write(str(path), x, sr, subtype=SUBTYPES[bit_depth])
+    with sf.SoundFile(str(path), "w", sr, x.shape[1], SUBTYPES[bit_depth]) as f:
+        for i in range(0, len(x), block):
+            b = x[i:i + block]
+            if bit_depth != "32f":
+                clipped += int(np.count_nonzero(np.abs(b) > 1.0))
+                b = np.clip(b, -1.0, 1.0)
+            f.write(b)
     info = sf.info(str(path))
     if (info.frames, info.samplerate, info.channels) != (len(x), sr, x.shape[1]):
         raise IOError(f"exported file does not match the render: {info}")
@@ -55,6 +60,8 @@ PROFILES = {
     "ramp": lambda t: 1 + 0.025 * np.clip((t - 6) / 6, 0, 1) * bump(t, 6, 12.5, 0.5),
     "multi": lambda t: (1 + 0.02 * bump(t, 3, 6, 0.3) - 0.015 * np.exp(-0.5 * ((t - 10) / 0.6) ** 2)
                         + 0.01 * bump(t, 14, 17, 0.4)),
+    # continuous wow, no stable stretch: what "Flatten" is for (event detection cannot see it)
+    "wow": lambda t: 1 + 0.006 * np.sin(2 * np.pi * 0.43 * t) + 0.004 * np.sin(2 * np.pi * 1.3 * t + 1),
 }
 
 

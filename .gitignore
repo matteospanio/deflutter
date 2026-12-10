@@ -11,3 +11,7 @@ demo/
 # private design documents
 *.docx
 /docs.md
+# Rust build output and the compiled extension (built by `uv sync`)
+native/target/
+deflutter/_native*.so
+deflutter/_native*.pyd

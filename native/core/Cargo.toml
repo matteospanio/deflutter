@@ -1,0 +1,13 @@
+[package]
+name = "deflutter-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "DSP kernels of deflutter (tone tracker, phase vocoder), free of Python types"
+
+[dependencies]
+half = "2"
+ndarray = "0.17"
+num-complex = "0.4"
+rayon = "1"
+realfft = "3.5"

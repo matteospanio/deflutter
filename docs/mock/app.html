@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>deflutter · mock</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: #1b1b1d; color: #d8d8d8; font: 13px/1.4 system-ui, "Segoe UI", sans-serif;
+         display: flex; flex-direction: column; user-select: none; overflow: hidden; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: #3a3a3f; border: 1px solid #555; border-radius: 4px; padding: 4px 9px; cursor: pointer; }
+  button:hover { background: #46464c; }
+  button.on { background: #ff961e; border-color: #ff961e; color: #111; font-weight: 600; }
+  button:disabled { opacity: .4; cursor: default; }
+  select, input[type=number] { background: #17171a; border: 1px solid #555; border-radius: 3px; padding: 2px 4px; }
+  input[type=checkbox], input[type=radio] { accent-color: #ff961e; }
+  kbd { background: #111; border: 1px solid #555; border-radius: 3px; padding: 0 4px; font: 11px monospace; color: #bbb; }
+  svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -4px; }
+
+  #menubar { display: flex; align-items: center; background: #101012; border-bottom: 1px solid #333; padding: 0 6px; height: 28px; }
+  #menubar > button { background: none; border: none; border-radius: 0; padding: 4px 9px; }
+  #menubar > button:hover, #menubar > button.open { background: #2e2e33; }
+  #menubar .mock { margin-left: auto; color: #ffb84d; display: flex; gap: 8px; align-items: center; }
+  #err { color: #ff6b6b; }
+  .menu { position: absolute; z-index: 50; background: #26262a; border: 1px solid #555; border-radius: 4px; padding: 4px 0; min-width: 250px; box-shadow: 0 6px 18px #000a; }
+  .menu div { display: flex; justify-content: space-between; gap: 24px; padding: 4px 12px; cursor: pointer; }
+  .menu div:hover { background: #ff961e; color: #111; }
+  .menu div span:last-child { opacity: .7; font: 11px monospace; }
+  .menu hr { border: none; border-top: 1px solid #444; margin: 4px 0; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  #panel { width: 372px; padding: 10px; background: #252528; border-right: 1px solid #333; overflow: hidden auto; flex: none; }
+  #go { flex: 1; padding: 9px; font-size: 16px; font-weight: 700; }
+  .row { display: flex; gap: 6px; margin: 6px 0; align-items: center; flex-wrap: wrap; }
+  .row > button { flex: 1; white-space: nowrap; }
+  #span, #result { margin: 4px 0; }
+  #result b { color: #5ae678; }
+  fieldset { border: 1px solid #444; border-radius: 5px; margin: 12px 0 0; padding: 4px 8px 8px; }
+  legend { color: #aaa; padding: 0 4px; }
+  table { width: 100%; border-collapse: collapse; background: #17171a; font-size: 12px; }
+  th { text-align: left; font-weight: 600; color: #aaa; background: #2e2e33; padding: 3px 4px; }
+  td { padding: 3px 4px; border-top: 1px solid #2a2a2e; white-space: nowrap; }
+  tr.sel td { background: #3a4a63; }
+  td input[type=number] { width: 46px; }
+  .empty td { color: #777; font-style: italic; white-space: normal; }
+  .chk { border-radius: 3px; padding: 0 5px; color: #fff; }
+  .chk.coherent { background: #2e7d32; } .chk.incoherent { background: #b71c1c; }
+  #more { background: none; border: none; padding: 4px 0; margin-top: 10px; color: #ccc; }
+  #adv label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
+  #adv label.inert { opacity: .55; }
+  #adv input[type=number] { width: 78px; }
+
+  #work { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #tools, #selbar { display: flex; gap: 6px; padding: 5px 8px; background: #222225; border-bottom: 1px solid #333; align-items: center; flex-wrap: wrap; }
+  #selbar { background: #1f2630; min-height: 36px; }
+  #selbar span { color: #9fc4ff; margin-right: 6px; }
+  .sep { width: 1px; height: 22px; background: #444; margin: 0 4px; }
+  #plots { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  #spec { flex: 3; min-height: 0; }
+  #dev { flex: 2; min-height: 0; border-top: 1px solid #333; }
+  #dev[hidden] { display: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #start { position: fixed; inset: 28px 0 24px 0; background: #1b1b1d; padding: 40px 60px; z-index: 5; overflow: auto; }
+  #start h1 { margin: 0 0 4px; } #start li { cursor: pointer; padding: 5px 8px; list-style: none; border-top: 1px solid #333; }
+  #start li:hover { background: #2e2e33; } #start ul { padding: 0; max-width: 720px; }
+  #guide { width: 360px; flex: none; background: #202023; border-left: 1px solid #333; padding: 4px 14px 14px; overflow-y: auto; user-select: text; }
+  #guide h3 { color: #fff; margin: 14px 0 4px; } #guide p, #guide li { margin: 4px 0; } #guide ul, #guide ol { padding-left: 18px; margin: 4px 0; }
+  #guide td { white-space: normal; border-top: 1px solid #333; vertical-align: top; } #guide table { background: none; }
+
+  footer { display: flex; gap: 12px; align-items: center; padding: 2px 10px; background: #101012; border-top: 1px solid #333; height: 24px; font: 12px monospace; color: #aaa; white-space: nowrap; }
+  #readout { flex: 1; overflow: hidden; } #msg { color: #ffd98a; font-family: system-ui; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+  progress { width: 160px; accent-color: #ff961e; }
+  .pop { position: absolute; z-index: 40; background: #26262a; border: 1px solid #555; border-radius: 5px; padding: 10px 12px; box-shadow: 0 6px 18px #000a; }
+  .pop label { display: flex; justify-content: space-between; gap: 14px; align-items: center; margin: 5px 0; }
+  #notesbox { right: 8px; top: 32px; width: 470px; max-height: 80vh; overflow: auto; background: #1e2a33; border-color: #35505f; user-select: text; }
+  #notesbox h4 { margin: 8px 0 2px; color: #9fd8ff; } #notesbox ul { margin: 2px 0; padding-left: 18px; } #notesbox li { margin: 3px 0; }
+  #shade { position: fixed; inset: 0; background: #000a; z-index: 60; display: flex; align-items: center; justify-content: center; }
+  #shade[hidden] { display: none; }
+  #dlg { background: #26262a; border: 1px solid #555; border-radius: 6px; padding: 16px 20px; width: 380px; }
+  #dlg h3 { margin: 0 0 10px; } #dlg label { display: flex; justify-content: space-between; margin: 8px 0; align-items: center; }
+</style>
+</head>
+<body>
+<div id="menubar"><span class="mock"><span id="err"></span>MOCK · dati e suono sintetici <button id="notes">Note</button></span></div>
+<main>
+<aside id="panel">
+  <div class="row"><button id="go" title="Render the corrected preview (Ctrl+R). Whatever you have not done yourself is done for you: finding the reference tones and choosing what to correct.">Correct</button>
+    <button id="guideBtn" style="flex:none" title="How to use deflutter and what every setting does (F1)">Guide</button></div>
+  <div id="span"></div>
+  <div id="result"></div>
+
+  <fieldset><legend>1 · Reference tone</legend>
+    <div class="row"><button id="find" title="Search the selection (whole file if none) for steady tones and follow them">Find tones</button></div>
+    <table><thead><tr><th>On</th><th>f0 (Hz)</th><th>Type</th><th>Conf</th><th>Peak (cents)</th></tr></thead><tbody id="refs"></tbody></table>
+  </fieldset>
+
+  <fieldset><legend>2 · What to correct</legend>
+    <div class="row">
+      <button id="whole" title="Flatten the speed curve over the whole selection (whole file if none): for tapes that wobble all the time">Whole selection</button>
+      <button id="anom" title="Correct only the stretches where the speed clearly leaves its normal range; the rest stays untouched">Only anomalies</button>
+    </div>
+    <table><thead><tr><th>On</th><th title="Ticked: this stretch is replayed at the right speed, so its timing is corrected with its pitch and the file changes length. Unticked: only its pitch is corrected">Timing</th><th>Start</th><th>End</th><th>Peak</th><th>Check</th><th>Intensity</th></tr></thead><tbody id="events"></tbody></table>
+    <div class="row"><button id="addEv" title="Correct the selected time range too">Add selection</button><button id="delEv" title="Delete the highlighted row">Delete</button></div>
+    <div class="row"><label title="A tape that runs fast also plays the music early. Off: only the pitch is corrected and the file keeps its length. On: each corrected stretch is replayed at the right speed, which fixes pitch and timing together and changes the length of the file. This box sets every stretch; the Timing column sets one"><input type="checkbox" id="timing"> Correct timing too</label></div>
+  </fieldset>
+
+  <fieldset><legend>3 · Listen and export</legend>
+    <div class="row"><button id="play" title="Plays the selection, else from the left edge of the view"><svg class="i" id="playIcon"></svg> Play / Stop <kbd>Space</kbd></button></div>
+    <div class="row">Listen
+      <label><input type="radio" name="src" value="orig" checked> Original</label>
+      <label><input type="radio" name="src" value="corr"> Corrected</label></div>
+    <div class="row">Spectrogram
+      <label><input type="radio" name="specv" value="orig" checked> Original</label>
+      <label><input type="radio" name="specv" value="corr"> Corrected</label></div>
+    <div class="row"><label><input type="checkbox" id="loop"> Loop selection <kbd>Ctrl+L</kbd></label></div>
+    <div class="row">Bit depth <select id="bits"><option>16</option><option selected>24</option><option>32f</option></select>
+      <button id="export" title="Write the corrected audio (WAV or FLAC)">Export…</button></div>
+  </fieldset>
+
+  <button id="more">▸ Advanced settings</button>
+  <div id="adv" hidden></div>
+</aside>
+
+<section id="work">
+  <div id="tools"></div>
+  <div id="selbar"></div>
+  <div id="plots">
+    <div id="spec"><canvas></canvas></div>
+    <div id="dev"><canvas></canvas></div>
+    <div id="start">
+      <h1>deflutter</h1>
+      <p>Reference-tone based correction of frequency drift (wow, flutter, speed anomalies) in audio recordings.</p>
+      <p>Drop an audio file anywhere on this window, or open one.</p>
+      <p><button id="openBtn" class="on" style="padding:8px 16px">Open audio file…</button> <button id="guideBtn2">Quick guide</button></p>
+      <p><b>Recent projects</b></p>
+      <ul><li>Nastro_042_lato_A — /archivio/nastri/Nastro_042_lato_A.wav (96000 Hz, 1 ch, 30.0 s)</li>
+          <li>Bobina_17 — /archivio/bobine/Bobina_17.wav (192000 Hz, 2 ch, 1804.2 s)</li></ul>
+    </div>
+  </div>
+</section>
+<aside id="guide" hidden></aside>
+</main>
+<footer><span id="readout"></span><span id="msg"></span><progress id="prog" max="1" value="0" hidden></progress></footer>
+
+<div id="gridpop" class="pop" hidden>
+  <label><span><input type="checkbox" id="gridOn" checked> Show grid</span></label>
+  <label>Time step <select data-grid="t"><option value="0">auto</option><option>0.1</option><option>0.25</option><option>0.5</option><option>1</option><option>2</option><option>5</option></select></label>
+  <label>Frequency step <select data-grid="f"><option value="0">auto</option><option>10</option><option>20</option><option>50</option><option>100</option><option>200</option><option>500</option></select></label>
+  <label>Deviation step <select data-grid="c"><option value="0">auto</option><option>1</option><option>2</option><option>5</option><option>10</option><option>25</option><option>50</option></select></label>
+  <label><span><input type="checkbox" id="gridSnap"> Snap to grid lines too</span></label>
+</div>
+
+<div id="notesbox" class="pop" hidden>
+  <b>Note sul mock</b> (questa finestra non fa parte dell'app)
+  <h4>Cosa è finto</h4>
+  <ul>
+    <li>La registrazione: un tono pilota a 16184,5 Hz con wow continuo, due incidenti (9 s e 17,5 s) e un tono fisso di macchina a 17,7 kHz. A 22–23,3 s il tracciamento automatico salta su un altro suono.</li>
+    <li>Lo spettrogramma mostra solo la banda attorno al tono pilota (15–18 kHz), non tutto lo spettro.</li>
+    <li>Il suono in ascolto è un accordo sintetico che segue la velocità del nastro: serve a sentire il wow e la correzione.</li>
+    <li>Analisi, rendering ed export sono simulati. In "Advanced settings" reagiscono solo i parametri non sbiaditi.</li>
+    <li>Nel browser alcune scorciatoie (Ctrl+O, Ctrl+L, Ctrl+R…) possono essere prese dal browser: in quel caso usa i menu.</li>
+  </ul>
+  <h4>Percorso consigliato</h4>
+  <ul>
+    <li>Open audio file → <b>Correct</b>. Ascolta con Space, alterna con Shift+B.</li>
+    <li>Tutto a mano: Open audio file, matita (P), ricalca la riga chiara sullo spettrogramma, poi Correct. Se hai disegnato e non hai cercato i toni, Correct applica solo quello che hai disegnato.</li>
+    <li>A 22–23 s la curva arancione sbaglia: seleziona il tratto (T) e premi <b>Interpolate</b>, oppure ridisegnalo con la matita (P) sopra lo spettrogramma o nel riquadro in basso. Poi di nuovo Correct.</li>
+    <li>Con "Quantize" acceso la matita disegna a passi: un punto per passo, la media del tratto lì attorno. Il passo si accorcia zoomando, oppure è quello della griglia se lo fissi. La barra di stato dice il passo e quanti cents vale un pixel.</li>
+    <li>Trascina dai righelli per estrarre le guide; "Grid" apre il passo della griglia fissa.</li>
+    <li>"Only anomalies" corregge solo i due incidenti; i bordi arancioni in basso si trascinano.</li>
+    <li>"Correct timing too" (o la casella Timing di un tratto) corregge anche il tempo: il risultato dice di quanto cambia la durata. Nel mock è solo un conto, il suono non cambia durata.</li>
+    <li>"Deviation pane" nasconde il riquadro in basso: resta un quadro unico, con la curva sopra lo spettrogramma.</li>
+  </ul>
+  <h4>Cosa manca rispetto all'app di oggi</h4>
+  <ul>
+    <li>"Draw by hand" ed "Edit by hand" a punti: qui li sostituisce la matita.</li>
+    <li>Il tasto destro sul righello delle frequenze (scala lineare, log, mel) e sulle guide (usa come f0).</li>
+  </ul>
+  <h4>Come fa iZotope RX</h4>
+  <ul>
+    <li>Quadro unico: spettrogramma con la forma d'onda in trasparenza. Si ritocca selezionando e poi applicando un modulo: è "seleziona + azione".</li>
+    <li>Il modulo Wow &amp; Flutter è solo automatico: non mostra una curva modificabile.</li>
+    <li>Variable Pitch ha una curva a nodi sopra uno spettrogramma, dentro la finestra del modulo: clic per aggiungere un nodo, trascini per spostarlo, lo trascini fuori per toglierlo, doppio clic lo azzera; più "Reset Curve" e uno "Smoothing" globale.</li>
+  </ul>
+</div>
+
+<div id="shade" hidden><div id="dlg">
+  <h3>Export corrected audio</h3>
+  <label>File name <input id="fname" value="Nastro_042_lato_A_deflutter.wav" style="width:230px"></label>
+  <label>Format <select id="fmt"><option>WAV</option><option>FLAC</option></select></label>
+  <label>Bit depth <select id="bits2"><option>16</option><option selected>24</option><option>32f</option></select></label>
+  <p style="color:#999">Same sample rate, channels and length as the source.</p>
+  <div class="row" style="justify-content:flex-end"><button id="dlgCancel" style="flex:none">Cancel</button><button id="dlgOk" class="on" style="flex:none">Export</button></div>
+</div></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+window.onerror = (m, s, l) => { $("err").textContent = `${m} (line ${l})`; };
+const FAST = /^#(test|check)$/.test(location.hash);   // no simulated waiting
+
+// ================================================================ the synthetic recording
+const N = 1500, DUR = 30, DT = DUR / (N - 1), F0 = 16184.5, FIXED = 160, RUL = 58, BOT = 24, SNAP = 7;
+const T = i => i * DT, idx = t => Math.max(0, Math.min(N - 1, Math.round(t / DT)));
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const bell = (x, c, w) => Math.exp(-0.5 * ((x - c) / w) ** 2);
+const GLITCH = [22.0, 23.3];                       // here the tracker jumps to a neighbouring sound
+const truth = new Float32Array(N), meas = new Float32Array(N);   // cents: what the tape does, what the tracker says
+for (let i = 0; i < N; i++) {
+  const t = T(i);
+  truth[i] = 12 * Math.sin(2 * Math.PI * 0.35 * t) + 5 * Math.sin(2 * Math.PI * 1.1 * t + 1)
+           + 90 * bell(t, 9, 0.8) - 95 * bell(t, 17.5, 0.5);
+  meas[i] = truth[i] + 1.6 * (rnd() - 0.5) + (t > GLITCH[0] && t < GLITCH[1] ? 45 : 0);
+}
+const hz = c => F0 * 2 ** (c / 1200), cents = f => 1200 * Math.log2(f / F0);
+const rms = a => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / Math.max(1, a.length));
+
+// ================================================================ state
+const FULL = { t0: 0, t1: DUR, spec: [-125, 195], dev: [-125, 150] };   // vertical ranges in cents
+const S = {
+  stage: 0,                                        // 0 start page, 1 file open, 2 tones found
+  busy: false, tool: "T", sel: null, snap: true, quant: true, devPane: true, timing: false,
+  grid: { on: true, t: 0, f: 0, c: 0, snap: false },   // steps, 0 = automatic
+  refs: [], events: [], mode: null, thr: null, row: -1,
+  par: { smooth_ms: 0, k_on: 4, k_off: 2, min_dur_ms: 100, gap_ms: 300, roll_ms: 150 },
+  rend: null, rendTimed: "", stale: false, result: "",   // the rendered preview: the curve and the timing flags it was made with
+  view: structuredClone(FULL), guides: { t: [], spec: [], dev: [] },
+  src: "orig", spec: "orig", loop: false, play: null, hover: null, drag: null, last: null,
+};
+let auto = new Float32Array(N), base = new Float32Array(N), man = new Float32Array(N), edited = new Uint8Array(N), corr = new Float32Array(N), knot = new Uint8Array(N);
+const panes = {};
+for (const id of ["spec", "dev"]) {
+  const cv = document.querySelector(`#${id} canvas`);
+  panes[id] = { id, cv, ctx: cv.getContext("2d"), w: 0, h: 0, bottom: 0 };
+}
+
+// ================================================================ model
+const moving = () => S.refs.some(r => r.on && r.kind === "moving");
+const timed = () => JSON.stringify(S.events.filter(ev => ev.on && ev.time).map(ev => [ev.start, ev.end]));   // the stretches whose timing is corrected too
+function box(a, half, passes = 2) {                // moving average, a few passes
+  let x = a;
+  for (let p = 0; p < passes; p++) {
+    const y = new Float32Array(N);
+    for (let i = 0; i < N; i++) { let s = 0, n = 0; for (let k = Math.max(0, i - half); k <= Math.min(N - 1, i + half); k++) { s += x[k]; n++; } y[i] = s / n; }
+    x = y;
+  }
+  return x;
+}
+function detect(e) {                               // hysteresis on |e|, as the app does
+  const med = Float32Array.from(e).sort()[N >> 1], sigma = 1.4826 * Float32Array.from(e, v => Math.abs(v - med)).sort()[N >> 1];
+  const on = Math.max(S.par.k_on * sigma, 0.9), off = Math.max(S.par.k_off * sigma, 0.45);
+  const need = Math.max(1, Math.round(S.par.min_dur_ms / 1000 / DT)), roll = S.par.roll_ms / 1000, spans = [];
+  for (let i = 0; i < N;) {
+    if (Math.abs(e[i]) <= off) { i++; continue; }
+    let j = i, run = 0, best = 0;
+    for (; j < N && Math.abs(e[j]) > off; j++) { run = Math.abs(e[j]) > on ? run + 1 : 0; best = Math.max(best, run); }
+    if (best >= need) {
+      const s = Math.max(0, T(i) - roll), en = Math.min(DUR, T(j - 1) + roll);
+      if (spans.length && s - spans.at(-1)[1] <= S.par.gap_ms / 1000) spans.at(-1)[1] = en; else spans.push([s, en]);
+    }
+    i = j;
+  }
+  return { spans, on, off };
+}
+const inSpans = (t, spans) => spans.some(([s, e]) => t >= s && t <= e);
+const leftover = spans => rms(Array.from(auto).filter((_, i) => !inSpans(T(i), spans)));
+function rebuild() {                               // everything derived from references, events, settings and hand edits
+  auto = S.stage > 1 && moving() ? box(meas, Math.max(1, Math.round((S.par.smooth_ms || 80) / 1000 / DT / 2))) : new Float32Array(N);
+  const roll = Math.max(S.par.roll_ms / 1000, DT);
+  for (let i = 0; i < N; i++) {
+    const t = T(i);
+    let w = 0;
+    for (const ev of S.events) if (ev.on && t >= ev.start && t <= ev.end) {
+      const edge = Math.min(1, Math.min(ev.start <= 0 ? Infinity : t - ev.start, ev.end >= DUR ? Infinity : ev.end - t) / roll);
+      w = Math.max(w, ev.gain * (0.5 - 0.5 * Math.cos(Math.PI * edge)));
+    }
+    base[i] = auto[i] * w;
+    corr[i] = edited[i] ? man[i] : base[i];
+  }
+  S.thr = S.stage > 1 && moving() ? detect(auto) : null;
+  S.stale = !!S.rend && (timed() !== S.rendTimed || corr.some((v, i) => Math.abs(v - S.rend[i]) > 1e-3));
+  refresh();
+}
+
+// ---- undo
+const undoStack = [], redoStack = [];
+const snapshot = () => ({ man: Float32Array.from(man), edited: Uint8Array.from(edited), knot: Uint8Array.from(knot), events: JSON.stringify(S.events), mode: S.mode, refs: JSON.stringify(S.refs) });
+function restore(u) { man = u.man; edited = u.edited; knot = u.knot; S.events = JSON.parse(u.events); S.mode = u.mode; S.refs = JSON.parse(u.refs); S.row = -1; rebuild(); }
+function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
+function undo() { const u = undoStack.pop(); if (u) { redoStack.push(snapshot()); restore(u); } }
+function redo() { const u = redoStack.pop(); if (u) { undoStack.push(snapshot()); restore(u); } }
+
+// ---- the steps
+function toast(text) { $("msg").textContent = text; clearTimeout(toast.t); toast.t = setTimeout(() => { $("msg").textContent = ""; }, 9000); }
+function progress(label, ms) {                     // a simulated long operation
+  S.busy = true;
+  const bar = $("prog"), t0 = performance.now();
+  bar.hidden = false; $("msg").textContent = label + "…";
+  return new Promise(done => {
+    const step = () => {
+      const f = FAST ? 1 : Math.min(1, (performance.now() - t0) / ms);
+      bar.value = f;
+      if (f < 1) return requestAnimationFrame(step);
+      bar.hidden = true; $("msg").textContent = ""; S.busy = false; done();
+    };
+    step();
+  });
+}
+function openDemo() {
+  stop();
+  Object.assign(S, { stage: 1, sel: null, refs: [], events: [], mode: null, rend: null, stale: false, result: "", row: -1, view: structuredClone(FULL), guides: { t: [], spec: [], dev: [] } });
+  man = new Float32Array(N); edited = new Uint8Array(N); knot = new Uint8Array(N); undoStack.length = redoStack.length = 0;
+  $("start").hidden = true;
+  rebuild(); resize();
+  toast("Nastro_042_lato_A.wav opened. Press Correct.");
+}
+function startPage() { stop(); S.stage = 0; $("start").hidden = false; refresh(); }
+async function findTones() {
+  if (S.stage < 1 || S.busy) return;
+  await progress("Analyzing", 700);
+  S.stage = 2; S.events = []; S.mode = null;
+  S.refs = [{ f0: 16184.5, kind: "moving", conf: 16.0, peak: 104.2, on: true, color: "#4fc3f7" },
+            { f0: hz(FIXED), kind: "fixed", conf: 22.8, peak: 0.2, on: false, color: "#aed581" },
+            { f0: 32369.0, kind: "moving", conf: 21.5, peak: 104.5, on: true, color: "#f06292" }];
+  rebuild();
+  toast("3 references: 2 moving, 1 fixed.");
+}
+async function correct() {                         // the one-button path: only what is missing gets done
+  if (S.stage < 1 || S.busy) return;
+  const byHand = edited.some(Boolean);             // drawn by hand and nothing else: render that, and decide nothing for the user
+  if (S.stage < 2 && !byHand) await findTones();
+  if (!moving() && !byHand) return toast("There is no reference tone to follow. Tick one in the table, or draw the curve with the pencil (P).");
+  if (!S.events.length && moving()) {              // anomalies alone if the speed is steady between them, else everything
+    const spans = detect(auto).spans;
+    if (leftover(spans) > 1) setWhole(false); else setAnomalies(false);
+  }
+  await progress("Rendering", 900);
+  S.rend = Float32Array.from(corr); S.rendTimed = timed(); S.stale = false;
+  const hit = i => edited[i] || S.events.some(ev => ev.on && T(i) >= ev.start && T(i) <= ev.end);
+  const before = rms(Array.from(truth).filter((_, i) => hit(i))), left = Math.hypot(rms(Array.from(truth, (v, i) => v - S.rend[i]).filter((_, i) => hit(i))), 0.3);
+  const n = S.events.filter(ev => ev.on).length, secs = Array.from(truth).filter((_, i) => hit(i)).length * DT;
+  // a stretch replayed at the right speed grows by the time the tape gained in it: the integral of the speed error
+  const grown = S.rend.reduce((sum, c, i) => sum + (S.events.some(ev => ev.on && ev.time && T(i) >= ev.start && T(i) <= ev.end) ? (2 ** (c / 1200) - 1) * DT : 0), 0);
+  S.result = `Corrected ${n ? `${n} stretch${n === 1 ? "" : "es"}` : "what you drew"}, ${secs.toFixed(1)} s. Speed error there: ${before.toFixed(2)} → <b>${left.toFixed(2)} cents RMS</b> (−${(20 * Math.log10(before / left)).toFixed(1)} dB). ${grown ? `Timing corrected: the file is now ${Math.abs(grown).toFixed(3)} s ${grown > 0 ? "longer" : "shorter"}.` : "Length unchanged."}`;
+  refresh();
+}
+function needTones() { if (S.stage > 1 && moving()) return false; toast("Press Correct or Find tones first, and keep one moving reference ticked."); return true; }
+function setWhole(byUser = true) {
+  if (needTones()) return;
+  pushUndo();
+  const [a, b] = S.sel || [0, DUR];
+  S.mode = "whole"; S.events = [{ start: a, end: b, on: true, gain: 1, time: S.timing }];
+  rebuild();
+  if (byUser) toast(`Correcting everything between ${a.toFixed(2)} and ${b.toFixed(2)} s. Press Correct to hear it.`);
+}
+function setAnomalies(byUser = true) {
+  if (needTones()) return;
+  pushUndo();
+  const spans = detect(auto).spans;
+  S.mode = "anomalies"; S.events = spans.map(([s, e]) => ({ start: s, end: e, on: true, gain: 1, time: S.timing }));
+  rebuild();
+  if (byUser) toast(`${spans.length} anomal${spans.length === 1 ? "y" : "ies"} detected.` + (leftover(spans) > 1 ? " The speed also wobbles between them: use Whole selection." : ""));
+}
+function addEvent() {
+  if (needTones()) return;
+  if (!S.sel) return toast("Select a time range first.");
+  pushUndo();
+  S.events.push({ start: S.sel[0], end: S.sel[1], on: true, gain: 1, time: S.timing }); S.events.sort((x, y) => x.start - y.start);
+  rebuild();
+}
+function delEvent() { if (S.row < 0) return toast("Click a row of the table first."); pushUndo(); S.events.splice(S.row, 1); S.row = -1; rebuild(); }
+
+// ---- by hand: pencil and selection actions
+const nice = raw => { const mag = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 5, 10].map(m => m * mag).find(v => v >= raw); };   // 1, 2 or 5 times a power of ten
+// The pencil's step in time: the grid's, if one is set; else the round number under 10 pixels, so it gets finer as you zoom in
+// and a wiggle you can see on screen can still be drawn.
+const stepT = p => { const raw = 10 * (S.view.t1 - S.view.t0) / (p.w - RUL), mag = 10 ** Math.floor(Math.log10(raw)); return Math.max(DT, S.grid.t || [5, 2, 1].map(m => m * mag).find(v => v <= raw)); };
+function quantize(pts, q) {                        // one point per step, the average of the stroke around it: hand tremor goes
+  const cells = new Map();
+  for (const [t, c] of pts) { const k = Math.round(t / q), v = cells.get(k) || cells.set(k, [0, 0]).get(k); v[0] += c; v[1]++; }
+  return [...cells].sort((a, b) => a[0] - b[0]).map(([k, [sum, n]]) => [Math.max(0, Math.min(DUR, k * q)), sum / n]);
+}
+function pencil([t0, c0], [t1, c1]) {              // a straight piece of the hand-drawn curve
+  let a = idx(t0), b = idx(t1);
+  if (a > b) { [a, b] = [b, a]; [c0, c1] = [c1, c0]; }
+  for (let i = a; i <= b; i++) { man[i] = b === a ? c1 : c0 + (c1 - c0) * (i - a) / (b - a); edited[i] = 1; knot[i] = 0; }
+  knot[a] = knot[b] = +S.quant;                    // its ends are shown as points
+}
+function applyStroke(d) {                          // the stroke so far, over the curve as it was when the stroke began
+  const u = undoStack.at(-1);
+  man.set(u.man); edited.set(u.edited); knot.set(u.knot);
+  let v = S.quant ? quantize(d.pts, stepT(d.p)) : d.pts;
+  if (d.from) v = [d.from, ...v];
+  for (let k = v.length > 1 ? 1 : 0; k < v.length; k++) pencil(v[Math.max(0, k - 1)], v[k]);
+  S.last = v.at(-1);
+  for (let i = 0; i < N; i++) corr[i] = edited[i] ? man[i] : base[i];
+}
+function act(kind) {                               // select + action, the RX way
+  if (S.stage < 1) return;
+  if (!S.sel) return toast("Select a time range first: tool T, then drag on a plot.");
+  pushUndo();
+  const a = idx(S.sel[0]), b = idx(S.sel[1]), old = Float32Array.from(corr), fade = Math.max(1, Math.round(S.par.roll_ms / 1000 / DT));
+  const smooth = kind === "smooth" ? box(old, 8, 3) : null;
+  for (let i = a; i <= b; i++) {
+    const w = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.min(i - a, b - i) / fade));   // 0 at the edges of the selection
+    knot[i] = 0;
+    if (kind === "reset") { edited[i] = 0; continue; }
+    if (kind === "interp") man[i] = b === a ? old[a] : old[a] + (old[b] - old[a]) * (i - a) / (b - a);
+    else if (kind === "smooth") man[i] = old[i] + (smooth[i] - old[i]) * w;
+    else man[i] = old[i] * (1 - w);                // no correction in the selection
+    edited[i] = 1;
+  }
+  rebuild();
+}
+
+// ================================================================ drawing
+const X = (p, t) => RUL + (t - S.view.t0) / (S.view.t1 - S.view.t0) * (p.w - RUL);
+const tAt = (p, x) => S.view.t0 + (x - RUL) / (p.w - RUL) * (S.view.t1 - S.view.t0);
+const Y = (p, c) => (p.h - p.bottom) * (1 - (c - S.view[p.id][0]) / (S.view[p.id][1] - S.view[p.id][0]));
+const cAt = (p, y) => S.view[p.id][0] + (1 - y / (p.h - p.bottom)) * (S.view[p.id][1] - S.view[p.id][0]);
+const noise = document.createElement("canvas");
+noise.width = 600; noise.height = 200;
+{
+  const g = noise.getContext("2d"), im = g.createImageData(600, 200);
+  for (let i = 0; i < im.data.length; i += 4) { const v = rnd() ** 3; im.data[i] = 30 + 70 * v; im.data[i + 1] = 8 + 22 * v; im.data[i + 2] = 55 + 60 * v; im.data[i + 3] = 255; }
+  g.putImageData(im, 0, 0);
+}
+function ticks(lo, hi, n) {
+  const step = nice((hi - lo) / n), out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(v);
+  return out;
+}
+function lines(lo, hi, step, n) {                  // grid positions: multiples of the chosen step, automatic when 0 or too dense
+  if (!(step > 0) || (hi - lo) / step > 250) return ticks(lo, hi, n);
+  const out = [];
+  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9; k++) out.push(k * step);
+  return out;
+}
+const thin = (v, max) => { const k = Math.ceil(v.length / max); return v.filter((_, i) => i % k === 0); };   // labels that fit
+const vGrid = p => p.id === "spec" ? lines(hz(S.view.spec[0]), hz(S.view.spec[1]), S.grid.f, 7).map(cents) : lines(...S.view.dev, S.grid.c, 6);
+const tGrid = () => lines(S.view.t0, S.view.t1, S.grid.t, 12);
+function stroke(p, val, color, width, a = 0, b = N - 1, dash = []) {
+  const g = p.ctx;
+  g.beginPath();
+  for (let i = a; i <= b; i++) { const x = X(p, T(i)), y = Y(p, val(i)); i === a ? g.moveTo(x, y) : g.lineTo(x, y); }
+  g.setLineDash(dash); g.strokeStyle = color; g.lineWidth = width; g.lineJoin = "round"; g.stroke(); g.setLineDash([]);
+}
+function runs(mask, want) {                        // [first, last] index pairs where mask == want
+  const out = [];
+  for (let i = 0, a = -1; i <= N; i++) {
+    const on = i < N && !!mask[i] === want;
+    if (on && a < 0) a = i;
+    if (!on && a >= 0) { out.push([Math.max(0, a - 1), Math.min(N - 1, i)]); a = -1; }
+  }
+  return out;
+}
+function drawPane(p) {
+  if (!p.w || S.stage < 1) return;
+  const g = p.ctx, W = p.w, H = p.h - p.bottom, [lo, hi] = S.view[p.id], spec = p.id === "spec";
+  const shown = spec && S.spec === "corr" && S.rend ? S.rend : null;     // the corrected spectrogram
+  g.clearRect(0, 0, p.w, p.h);
+  g.save();
+  g.beginPath(); g.rect(RUL, 0, W - RUL, H); g.clip();
+  if (spec) {
+    const sx = S.view.t0 / DUR * 600, sw = (S.view.t1 - S.view.t0) / DUR * 600, full = FULL.spec[1] - FULL.spec[0];
+    g.imageSmoothingEnabled = false;
+    g.drawImage(noise, sx, (FULL.spec[1] - hi) / full * 200, sw, (hi - lo) / full * 200, RUL, 0, W - RUL, H);
+    const off = i => shown ? shown[i] : 0;         // a correction moves every sound by the same amount
+    stroke(p, i => FIXED - off(i), "rgba(150,205,255,.6)", 1.8);                                           // machine tone, added after the recording
+    stroke(p, i => truth[i] + 45 - off(i), "rgba(255,170,90,.33)", 5, idx(GLITCH[0] - 0.25), idx(GLITCH[1] + 0.25));   // the other sound
+    stroke(p, i => truth[i] - off(i), "rgba(255,190,80,.25)", 9);
+    stroke(p, i => truth[i] - off(i), "#ffe9a8", 2.6);
+  } else { g.fillStyle = "#161618"; g.fillRect(RUL, 0, W - RUL, H); }
+  if (!spec || S.grid.on) {
+    g.strokeStyle = spec ? "rgba(255,255,255,.17)" : "rgba(255,255,255,.09)"; g.lineWidth = 1; g.beginPath();
+    for (const v of tGrid()) { const x = Math.round(X(p, v)) + .5; g.moveTo(x, 0); g.lineTo(x, H); }
+    for (const v of vGrid(p)) { const y = Math.round(Y(p, v)) + .5; g.moveTo(RUL, y); g.lineTo(W, y); }
+    g.stroke();
+  }
+  for (const ev of S.events) {                     // what will be corrected
+    g.fillStyle = `rgba(255,150,30,${ev.on ? (spec ? .07 : .13) : .03})`; g.fillRect(X(p, ev.start), 0, X(p, ev.end) - X(p, ev.start), H);
+    if (!spec) { g.strokeStyle = `rgba(255,150,30,${ev.on ? .9 : .35})`; g.lineWidth = 1; g.strokeRect(Math.round(X(p, ev.start)) + .5, -1, Math.round(X(p, ev.end) - X(p, ev.start)), H + 2); }
+  }
+  if (!spec || S.stage > 1) {                      // nominal frequency / zero deviation
+    g.strokeStyle = "rgba(255,255,255,.55)"; g.setLineDash([6, 5]); g.beginPath(); g.moveTo(RUL, Y(p, 0)); g.lineTo(W, Y(p, 0)); g.stroke(); g.setLineDash([]);
+  }
+  if (S.sel) { g.fillStyle = "rgba(90,170,255,.2)"; g.fillRect(X(p, S.sel[0]), 0, X(p, S.sel[1]) - X(p, S.sel[0]), H); }
+  if (!spec && S.thr && S.mode === "anomalies") {
+    g.strokeStyle = "rgba(170,170,170,.7)"; g.setLineDash([4, 4]); g.beginPath();
+    for (const v of [S.thr.on, -S.thr.on, S.thr.off, -S.thr.off]) { g.moveTo(RUL, Y(p, v)); g.lineTo(W, Y(p, v)); }
+    g.stroke(); g.setLineDash([]);
+  }
+  const curve = S.stage > 1 || edited.some(Boolean);
+  if (!spec && S.stage > 1 && moving()) stroke(p, i => meas[i], "rgba(255,255,255,.75)", 1);
+  if (!spec && S.rend) stroke(p, i => truth[i] - S.rend[i], S.stale ? "rgba(90,230,120,.45)" : "#5ae678", 1.6, 0, N - 1, S.stale ? [5, 4] : []);
+  if (curve && !shown) {
+    for (const [a, b] of runs(edited, false)) stroke(p, i => corr[i], "#ff961e", spec ? 2 : 3, a, b);
+    for (const [a, b] of runs(edited, true)) stroke(p, i => corr[i], "#ffe14d", spec ? 2.5 : 3.5, a, b);
+    g.fillStyle = "#fffbe0"; g.strokeStyle = "#6b5200"; g.lineWidth = 1;
+    for (let i = idx(S.view.t0); i <= idx(S.view.t1); i++) if (knot[i] && edited[i]) { g.beginPath(); g.arc(X(p, T(i)), Y(p, corr[i]), 3.2, 0, 7); g.fill(); g.stroke(); }
+  }
+  if (S.drag && S.drag.what === "zoom" && S.drag.b != null) { g.fillStyle = "rgba(255,255,255,.14)"; g.fillRect(X(p, S.drag.a), 0, X(p, S.drag.b) - X(p, S.drag.a), H); }
+  g.strokeStyle = g.fillStyle = "#00dcff"; g.setLineDash([5, 4]); g.lineWidth = 1; g.font = "11px monospace";
+  for (const v of S.guides.t) { const x = Math.round(X(p, v)) + .5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); if (spec) g.fillText(v.toFixed(3) + " s", x + 4, 12); }
+  for (const v of S.guides[p.id]) {
+    const y = Math.round(Y(p, v)) + .5; g.beginPath(); g.moveTo(RUL, y); g.lineTo(W, y); g.stroke();
+    g.fillText(spec ? hz(v).toFixed(1) + " Hz" : (v >= 0 ? "+" : "") + v.toFixed(1) + " cents", RUL + 5, y - 4);
+  }
+  g.setLineDash([]);
+  if (S.play) { const x = Math.round(X(p, S.play.t)) + .5; g.strokeStyle = "#fff"; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  if (!spec) {
+    g.font = "11px system-ui";
+    let x = RUL + 8;
+    for (const [c, s] of [["#ccc", "measured"], ["#ff961e", "correction"], ["#ffe14d", "edited by hand"], ["#5ae678", "left after correction"]]) {
+      g.fillStyle = c; g.fillRect(x, 8, 14, 3); g.fillStyle = "#bbb"; g.fillText(s, x + 19, 13); x += 29 + g.measureText(s).width;
+    }
+    if (S.stage < 2 && !curve) { g.fillStyle = "#888"; g.font = "14px system-ui"; g.textAlign = "center"; g.fillText("Press Correct: deflutter finds the reference tone and measures the speed error.", (RUL + W) / 2, H / 2); g.textAlign = "left"; }
+  } else if (shown) { g.fillStyle = "#5ae678"; g.font = "600 12px system-ui"; g.fillText(S.stale ? "CORRECTED (preview out of date)" : "CORRECTED", RUL + 8, 16); }
+  g.restore();
+  // rulers: drag from them to pull a guide
+  g.fillStyle = "#222225"; g.fillRect(0, 0, RUL, p.h); if (p.bottom) g.fillRect(0, H, W, p.bottom);
+  g.fillStyle = "#aaa"; g.strokeStyle = "#666"; g.font = "11px system-ui"; g.textAlign = "right"; g.lineWidth = 1;
+  for (const v of thin(vGrid(p), Math.max(2, H / 28))) {
+    const y = Y(p, v), s = spec ? (hz(v) / 1000).toFixed(2) + "k" : String(Math.round(v * 10) / 10);
+    if (y > 6 && y < H - 2) { g.fillText(s, RUL - 8, y + 4); g.beginPath(); g.moveTo(RUL - 5, y + .5); g.lineTo(RUL, y + .5); g.stroke(); }
+  }
+  g.save(); g.translate(11, H / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillStyle = "#777";
+  g.fillText(spec ? "Frequency (Hz)" : "Deviation (cents)", 0, 0); g.restore();
+  if (p.bottom) {
+    g.textAlign = "center"; g.fillStyle = "#aaa";
+    for (const v of thin(tGrid(), Math.max(2, (W - RUL) / 60))) { const x = X(p, v); if (x > RUL + 8 && x < W - 12) { g.fillText(String(Math.round(v * 100) / 100), x, H + 16); g.beginPath(); g.moveTo(x + .5, H); g.lineTo(x + .5, H + 5); g.stroke(); } }
+    g.textAlign = "right"; g.fillStyle = "#777"; g.fillText("s", W - 4, H + 16);
+  }
+  g.textAlign = "left";
+}
+const draw = () => { for (const p of Object.values(panes)) drawPane(p); };
+function resize() {
+  const r = window.devicePixelRatio || 1;
+  panes.spec.bottom = S.devPane ? 0 : BOT; panes.dev.bottom = BOT;      // the time ruler sits under the lowest pane
+  for (const p of Object.values(panes)) {
+    const b = p.cv.parentElement.getBoundingClientRect();
+    p.w = b.width; p.h = b.height; p.cv.width = b.width * r; p.cv.height = b.height * r; p.ctx.setTransform(r, 0, 0, r, 0, 0);
+  }
+  draw();
+}
+
+// ================================================================ panel, toolbar, menus
+const ICON = {
+  T: '<path d="M9 3v12M6.5 3h5M6.5 15h5M2 9h4M12 9h4M3.5 7.5 2 9l1.5 1.5M14.5 7.5 16 9l-1.5 1.5"/>',
+  P: '<path d="M3 15l.8-3.6 8.6-8.6a1.4 1.4 0 0 1 2 0l.8.8a1.4 1.4 0 0 1 0 2l-8.6 8.6zM11 4.2 13.8 7"/>',
+  G: '<path d="M6.2 9V4.3a1.1 1.1 0 0 1 2.2 0V8M8.4 7.6V3.4a1.1 1.1 0 0 1 2.2 0v4.2M10.6 7.8V4.2a1.1 1.1 0 0 1 2.2 0v4.2M12.8 8.4V6.2a1.1 1.1 0 0 1 2.2 0v4.6c0 3-2 5.2-5 5.2-2.2 0-3.4-.9-4.6-2.8L3.4 10a1.1 1.1 0 0 1 1.9-1.1l.9 1.5"/>',
+  Z: '<circle cx="7.8" cy="7.8" r="4.8"/><path d="M11.4 11.4l4.1 4.1M5.8 7.8h4M7.8 5.8v4"/>',
+  undo: '<path d="M4 7h7a4 4 0 0 1 0 8H7M4 7l3-3M4 7l3 3"/>',
+  redo: '<path d="M14 7H7a4 4 0 0 0 0 8h4M14 7l-3-3M14 7l-3 3"/>',
+  grid: '<path d="M3 3h12v12H3zM3 7h12M3 11h12M7 3v12M11 3v12"/>',
+  snap: '<path d="M4 3v6a5 5 0 0 0 10 0V3h-3v6a2 2 0 0 1-4 0V3zM4 6h3M11 6h3"/>',
+  panes: '<path d="M3 3h12v12H3zM3 10.5h12"/>',
+  fit: '<path d="M3 7V3h4M15 7V3h-4M3 11v4h4M15 11v4h-4"/>',
+  steps: '<path d="M2.5 13 7 6.5l4 4 4.5-6.5"/><g fill="currentColor"><circle cx="2.5" cy="13" r="1.2"/><circle cx="7" cy="6.5" r="1.2"/><circle cx="11" cy="10.5" r="1.2"/><circle cx="15.5" cy="4" r="1.2"/></g>',
+  play: '<path d="M5.5 3.5v11l9-5.5z" fill="currentColor"/>',
+  stop: '<path d="M4.5 4.5h9v9h-9z" fill="currentColor"/>',
+};
+const icon = k => `<svg class="i" viewBox="0 0 18 18">${ICON[k]}</svg>`;
+const TOOLS = { T: ["Select", "Time selection: drag on a plot. The selection limits Correct and the actions below"],
+                P: ["Pencil", "Trace where the tone runs, on either plot: whatever you trace is straightened onto the dashed line. Drag to draw freehand, Shift+click for a straight segment from the last point"],
+                G: ["Grab", "Grab and drag the view"], Z: ["Zoom", "Drag over a time range to zoom into it; click zooms in, Alt+click zooms out"] };
+const CURSOR = { T: "text", P: "crosshair", G: "grab", Z: "zoom-in" };
+$("tools").innerHTML = Object.entries(TOOLS).map(([k, [name, tip]]) => `<button data-tool="${k}" title="${tip} (${k})">${icon(k)} ${name} <kbd>${k}</kbd></button>`).join("")
+  + `<div class="sep"></div><button id="undoBtn" title="Undo (Ctrl+Z)">${icon("undo")}</button><button id="redoBtn" title="Redo (Ctrl+Y)">${icon("redo")}</button>`
+  + `<div class="sep"></div><button id="gridBtn" title="Fixed grid: show it and choose its spacing">${icon("grid")} Grid ▾</button>`
+  + `<button id="snapBtn" title="Selections, event edges and the pencil snap to guides (and to the grid, if chosen)">${icon("snap")} Snap</button>`
+  + `<button id="quantBtn" title="The pencil draws in steps: one point per step, the average of your stroke around it, joined by straight lines. The step is the grid's time step if you set one; otherwise it follows the zoom, so zooming in lets you draw finer">${icon("steps")} Quantize</button>`
+  + `<button id="panesBtn" title="Show or hide the deviation pane: without it the curve is edited over the spectrogram alone">${icon("panes")} Deviation pane</button>`
+  + `<div class="sep"></div><button id="corrBtn" title="Show the corrected spectrogram and listen to the corrected preview (Shift+B)">Corrected</button>`
+  + `<button id="fitBtn" title="Zoom out full (Ctrl+0)">${icon("fit")}</button>`;
+$("selbar").innerHTML = `<span id="selText"></span>`
+  + [["interp", "Interpolate", "Replace the curve inside the selection with a straight line joining its two ends: repairs a stretch where the tracking went wrong"],
+     ["smooth", "Smooth", "Iron out the curve inside the selection"],
+     ["none", "No correction", "Nothing is corrected inside the selection: the audio there stays as it is on the tape"],
+     ["reset", "Reset to automatic", "Throw away the hand edits inside the selection"]]
+    .map(([k, name, tip]) => `<button data-act="${k}" title="${tip}">${name}</button>`).join("")
+  + `<div class="sep"></div><button id="zoomSel" title="Zoom to selection (Ctrl+\\)">Zoom to selection</button>`;
+
+// Advanced settings: [key, label, [min, max, step, value, suffix] | choices, help, reacts in the mock]
+const ADV = [
+  ["Display", [["freq_scale", "Frequency scale", ["mel", "linear", "log"], "Vertical scale of the spectrogram. Also on a right-click of the frequency ruler."],
+               ["dyn_range", "Contrast", [20, 160, 10, 90, " dB"], "How many dB under the loudest sound are still shown. Raise it to reveal weak tones."]]],
+  ["Finding the tone", [["fmin", "Band min", [0, 96000, 10, 20, " Hz"], "Lowest frequency searched for reference tones. Raise it to ignore hum and rumble."],
+               ["n_fft", "Slice length (FFT)", [2048, 4096, 8192, 16384, 32768], "How much audio each speed measurement looks at. Longer: finds weak tones, blurs fast flutter. Automatic: about 85 ms."],
+               ["hop", "Step (hop)", [128, 256, 512, 1024, 2048], "Distance between two measurements. Automatic: one eighth of the slice."],
+               ["prominence", "Min prominence", [1, 60, 1, 6, " dB"], "How far a tone must stand out to be proposed. Lower it if your tone is not found."]]],
+  ["Finding anomalies", [["k_on", "Trigger", [0.5, 50, 0.5, 4, " × σ"], "How large a speed error must be to count as an anomaly (outer dashed lines).", true],
+               ["k_off", "Release", [0.5, 50, 0.5, 2, " × σ"], "An anomaly lasts until the error falls back under this level (inner dashed lines).", true],
+               ["min_dur_ms", "Min duration", [0, 10000, 10, 100, " ms"], "Shorter excursions are ignored.", true],
+               ["gap_ms", "Gap fill", [0, 10000, 50, 300, " ms"], "Anomalies closer than this are merged into one.", true],
+               ["roll_ms", "Fade in/out", [0, 5000, 10, 150, " ms"], "Time over which the correction fades in and out around each stretch.", true]]],
+  ["Correction curve", [["smooth_ms", "Smoothing (0 = auto)", [0, 2000, 20, 0, " ms"], "Irons out the correction curve. Raise it if the curve looks jagged; too high and fast flutter is no longer corrected.", true],
+               ["drift_s", "Keep drift (0 = off)", [0, 600, 5, 0, " s"], "Speed changes slower than this are kept; only the faster wow and flutter is removed."]]],
+  ["Pitch correction", [["pv_fft", "Slice length (FFT)", [1024, 2048, 4096, 8192], "4096 suits most material."],
+               ["tail_s", "Resync time", [0.1, 10, 0.1, 1, " s"], "After each corrected stretch, the time taken to slide back in step with the original."]]],
+];
+$("adv").innerHTML = ADV.map(([title, rows]) => `<fieldset><legend>${title}</legend>` + rows.map(([key, label, spec, help, live]) => {
+  const field = typeof spec[4] === "string" ? `<span><input type="number" data-par="${key}" min="${spec[0]}" max="${spec[1]}" step="${spec[2]}" value="${spec[3]}">${spec[4]}</span>`
+    : `<select data-par="${key}">${spec.map(v => `<option ${v === 4096 && key === "pv_fft" || v === 8192 && key === "n_fft" || v === 1024 && key === "hop" ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+  return `<label class="${live ? "" : "inert"}" title="${help}${live ? "" : " (shown for completeness: it does nothing in this mock)"}">${label} ${field}</label>`;
+}).join("") + "</fieldset>").join("") + `<div class="row"><button id="resetPar" title="Every setting back to the values deflutter chooses for this file">Reset to automatic</button></div>`;
+
+$("guide").innerHTML = `
+<h3>What deflutter does</h3>
+<p>A tape that runs unsteadily bends every sound by the same percentage at the same moment. A tone that should stay still (pilot tone, bias, hum) shows that bending as a wobbly line. deflutter measures the wobble and un-bends the whole recording. The length does not change.</p>
+<h3>1 · Automatic</h3>
+<ol><li>Open an audio file.</li><li>Press <b>Correct</b>.</li><li>Listen (<kbd>Space</kbd>), compare (<kbd>Shift+B</kbd>), <b>Export</b> (<kbd>Ctrl+E</kbd>).</li></ol>
+<p>Correct never throws away what you did by hand: it only fills in the steps that are missing.</p>
+<h3>2 · Reading the picture</h3>
+<ul><li><b>Spectrogram</b>: the bright line is the reference tone, the dashed line is where it should be.</li>
+<li><b>Deviation</b>, in cents (17 cents ≈ 1 % of speed): white is the measured speed error, <span style="color:#ff961e">orange</span> is what will be corrected (<span style="color:#ffe14d">yellow</span> where you edited it), <span style="color:#5ae678">green</span> is what is left after the correction. A good result is a green line lying on zero.</li></ul>
+<h3>3 · What to correct</h3>
+<ul><li><b>Whole selection</b>: the speed curve is flattened everywhere. For tapes that wobble all the time.</li>
+<li><b>Only anomalies</b>: only the stretches where the speed leaves its normal range; the rest stays bit-identical.</li></ul>
+<p>Correct chooses by itself: anomalies only, unless that would leave more than 1 cent of wobble.</p>
+<p><b>Timing.</b> A tape that runs fast raises the pitch and also plays the music early. Normally only the pitch is corrected, and the file keeps its length. Tick <i>Correct timing too</i>, or the <i>Timing</i> box of one stretch, and that stretch is replayed at the right speed: pitch and timing are fixed together and the file changes length.</p>
+<h3>4 · By hand</h3>
+<ul><li><b>Pencil</b> (<kbd>P</kbd>): trace where the tone runs, on either plot. Whatever you trace is straightened onto the dashed line. Drag to draw freehand, <kbd>Shift</kbd>+click for a straight segment from the last point.</li>
+<li><b>Quantize</b>: the pencil draws in steps, one point per step, each the average of your stroke around it. Hand tremor disappears. The step follows the zoom (zoom in to draw finer) or is the grid's time step, if you set one. The status bar shows the step and how many cents one pixel is worth.</li>
+<li><b>Select + action</b> (<kbd>T</kbd>): drag a time range, then <i>Interpolate</i> (a straight line across a stretch that went wrong), <i>Smooth</i>, <i>No correction</i> or <i>Reset to automatic</i>.</li>
+<li><b>Guides</b>: drag from the frequency ruler or the time ruler into the plot. With any tool but the pencil, drag a guide to move it; drag it out of the plot to delete it.</li>
+<li><b>Grid</b>: choose its spacing in time, frequency and cents. With <i>Snap</i> on, selections and the pencil stick to guides (and to the grid, if you ask).</li></ul>
+<h3>Keys (as in iZotope RX)</h3>
+<table><tr><td>Tools</td><td><kbd>T</kbd> select · <kbd>P</kbd> pencil · <kbd>G</kbd> grab · <kbd>Z</kbd> zoom</td></tr>
+<tr><td>Zoom</td><td>wheel (over a ruler: that axis) · <kbd>Ctrl+=</kbd> <kbd>Ctrl+-</kbd> · <kbd>Ctrl+\\</kbd> selection · <kbd>Ctrl+0</kbd> out full</td></tr>
+<tr><td>Play</td><td><kbd>Space</kbd> · <kbd>Shift+B</kbd> original / corrected · <kbd>Ctrl+L</kbd> loop</td></tr>
+<tr><td>Edit</td><td><kbd>Ctrl+Z</kbd> undo · <kbd>Ctrl+Y</kbd> redo · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+D</kbd> deselect</td></tr>
+<tr><td>File</td><td><kbd>Ctrl+O</kbd> open · <kbd>Ctrl+E</kbd> export · <kbd>Ctrl+R</kbd> correct</td></tr></table>`;
+
+function refresh() {                               // DOM from state, then the plots
+  const [a, b] = S.sel || [0, DUR];
+  $("span").textContent = S.stage < 1 ? "" : S.sel ? `Working on the selection ${a.toFixed(2)} – ${b.toFixed(2)} s` : "Working on the whole file";
+  $("result").innerHTML = S.stage < 1 ? "" : !S.rend ? "No preview rendered." : S.stale ? "Edited since the last preview: press <b>Correct</b> to update it." : S.result;
+  $("refs").innerHTML = S.refs.length ? S.refs.map((r, i) => `<tr><td style="border-left:4px solid ${r.color}"><input type="checkbox" data-ref="${i}" ${r.on ? "checked" : ""}></td><td>${r.f0.toFixed(2)}</td><td>${r.kind}</td><td>${r.conf.toFixed(1)}</td><td>${r.peak.toFixed(1)}</td></tr>`).join("")
+    : `<tr class="empty"><td colspan="5">No tone yet: press Correct or Find tones.</td></tr>`;
+  const check = S.refs.some(r => r.on && r.kind === "fixed") ? "incoherent" : "coherent";
+  $("events").innerHTML = S.events.length ? S.events.map((ev, i) => {
+    let peak = 0;
+    for (let k = idx(ev.start); k <= idx(ev.end); k++) if (Math.abs(auto[k]) > Math.abs(peak)) peak = auto[k];
+    return `<tr data-row="${i}" class="${i === S.row ? "sel" : ""}"><td><input type="checkbox" data-ev="${i}" ${ev.on ? "checked" : ""}></td><td><input type="checkbox" data-time="${i}" ${ev.time ? "checked" : ""}></td><td>${ev.start.toFixed(2)}</td><td>${ev.end.toFixed(2)}</td><td>${(peak >= 0 ? "+" : "") + peak.toFixed(1)}</td>`
+      + `<td><span class="chk ${check}" title="${check === "coherent" ? "2 references agree" : "a fixed tone is ticked: the references disagree"}">${check}</span></td><td><input type="number" data-gain="${i}" min="0" max="2" step="0.1" value="${ev.gain}"></td></tr>`;
+  }).join("") : `<tr class="empty"><td colspan="7">Nothing yet: Correct decides, or choose above.</td></tr>`;
+  $("timing").checked = S.timing;
+  $("selText").textContent = S.sel ? `Selection ${a.toFixed(2)} – ${b.toFixed(2)} s` : "No selection";
+  for (const el of document.querySelectorAll("[data-act], #zoomSel")) el.disabled = !S.sel;
+  for (const el of document.querySelectorAll("[data-tool]")) el.classList.toggle("on", el.dataset.tool === S.tool);
+  $("snapBtn").classList.toggle("on", S.snap); $("quantBtn").classList.toggle("on", S.quant); $("gridBtn").classList.toggle("on", S.grid.on); $("panesBtn").classList.toggle("on", S.devPane);
+  $("corrBtn").classList.toggle("on", S.spec === "corr");
+  $("whole").classList.toggle("on", S.mode === "whole"); $("anom").classList.toggle("on", S.mode === "anomalies");
+  $("undoBtn").disabled = !undoStack.length; $("redoBtn").disabled = !redoStack.length;
+  $("playIcon").setAttribute("viewBox", "0 0 18 18"); $("playIcon").innerHTML = ICON[S.play ? "stop" : "play"];
+  for (const el of document.querySelectorAll("[name=src]")) el.checked = el.value === S.src;
+  for (const el of document.querySelectorAll("[name=specv]")) el.checked = el.value === S.spec;
+  $("loop").checked = S.loop;
+  for (const p of Object.values(panes)) p.cv.style.cursor = CURSOR[S.tool];
+  draw();
+}
+
+// ---- view commands
+function setView(a, b) { const w = Math.min(DUR, Math.max(0.2, b - a)); a = Math.max(0, Math.min(DUR - w, a)); S.view.t0 = a; S.view.t1 = a + w; draw(); }
+const zoomBy = (k, at = (S.view.t0 + S.view.t1) / 2) => setView(at + (S.view.t0 - at) * k, at + (S.view.t1 - at) * k);
+const fit = () => { S.view = structuredClone(FULL); draw(); };
+const setTool = k => { S.tool = k; refresh(); };
+const toggleCorrected = () => { if (!S.rend) return toast("Press Correct first: there is no corrected preview yet."); S.spec = S.src = S.spec === "corr" ? "orig" : "corr"; if (S.play) playFrom(S.play.t, S.play.b); refresh(); };
+const toggleGuide = () => { $("guide").hidden = !$("guide").hidden; resize(); };
+const togglePanes = () => { S.devPane = !S.devPane; $("dev").hidden = !S.devPane; refresh(); resize(); };
+function exportDlg() { if (!S.rend) return toast("Press Correct first: the export writes the corrected preview."); $("bits2").value = $("bits").value; $("shade").hidden = false; }
+
+// ---- playback: a playhead, and a synthetic chord that follows the speed of the tape
+let ac = null, voices = [];
+function playFrom(a, b) {
+  for (const o of voices) try { o.stop(); } catch (e) { /* already stopped */ }
+  voices = [];
+  S.play = { a, b, t: a, t0: performance.now() };
+  try {
+    ac = ac || new AudioContext();
+    const out = ac.createGain(), n = Math.max(2, idx(b) - idx(a) + 1), fixed = S.src === "corr" && S.rend;
+    out.gain.value = 0.05; out.connect(ac.destination);
+    for (const f of [220, 277.2, 329.6, 440]) {
+      const o = ac.createOscillator();
+      o.type = "triangle";
+      o.frequency.setValueCurveAtTime(Float32Array.from({ length: n }, (_, j) => f * 2 ** ((truth[idx(a) + j] - (fixed ? S.rend[idx(a) + j] : 0)) / 1200)), ac.currentTime, Math.max(0.05, b - a));
+      o.connect(out); o.start(); o.stop(ac.currentTime + Math.max(0.05, b - a));
+      voices.push(o);
+    }
+  } catch (e) { /* no audio device: the playhead still runs */ }
+  refresh();
+  requestAnimationFrame(tick);
+}
+function tick() {
+  if (!S.play) return;
+  S.play.t = S.play.a + (performance.now() - S.play.t0) / 1000;
+  if (S.play.t >= S.play.b) return S.loop && S.sel ? playFrom(S.play.a, S.play.b) : stop();
+  draw();
+  requestAnimationFrame(tick);
+}
+function stop() { for (const o of voices) try { o.stop(); } catch (e) { /* already stopped */ } voices = []; if (S.play) { S.play = null; refresh(); } }
+function togglePlay() { if (S.stage < 1) return; if (S.play) return stop(); const [a, b] = S.sel || [S.view.t0, DUR]; playFrom(a, b); }
+
+// ---- menus and keys, from one table
+const MENUS = {
+  File: [["Open audio file…", "Ctrl+O", openDemo], ["Recent projects", "Ctrl+Shift+O", startPage], ["Export…", "Ctrl+E", exportDlg]],
+  Edit: [["Correct", "Ctrl+R", correct], null, ["Undo", "Ctrl+Z", undo], ["Redo", "Ctrl+Y", redo], null,
+         ["Select all", "Ctrl+A", () => { S.sel = [0, DUR]; refresh(); }], ["Deselect", "Ctrl+D", () => { S.sel = null; refresh(); }], null,
+         ["Time selection tool", "T", () => setTool("T")], ["Pencil tool", "P", () => setTool("P")], ["Grab tool", "G", () => setTool("G")], ["Zoom tool", "Z", () => setTool("Z")]],
+  View: [["Zoom in", "Ctrl+=", () => zoomBy(0.5)], ["Zoom out", "Ctrl+-", () => zoomBy(2)], ["Zoom to selection", "Ctrl+\\", () => S.sel && setView(...S.sel)], ["Zoom out full", "Ctrl+0", fit], null,
+         ["Grid", "", () => { S.grid.on = !S.grid.on; $("gridOn").checked = S.grid.on; refresh(); }], ["Snap", "", () => { S.snap = !S.snap; refresh(); }], ["Deviation pane", "", togglePanes],
+         ["Remove all guides", "", () => { S.guides = { t: [], spec: [], dev: [] }; draw(); }]],
+  Playback: [["Play / Stop", "Space", togglePlay], ["Original / corrected", "Shift+B", toggleCorrected], ["Loop selection", "Ctrl+L", () => { S.loop = !S.loop; refresh(); }]],
+  Help: [["Quick guide", "F1", toggleGuide]],
+};
+const KEYS = { "Ctrl+Shift+Z": redo, "Esc": () => { S.sel = null; setTool("T"); } };
+let openMenu = null;
+const closeMenu = () => { if (openMenu) { openMenu.box.remove(); openMenu.btn.classList.remove("open"); openMenu = null; } };
+for (const [name, items] of Object.entries(MENUS)) {
+  const btn = document.createElement("button");
+  btn.textContent = name;
+  $("menubar").insertBefore(btn, $("menubar").lastElementChild);
+  btn.onclick = ev => {
+    ev.stopPropagation();
+    const was = openMenu && openMenu.btn === btn;
+    closeMenu();
+    if (was) return;
+    const box = document.createElement("div"), r = btn.getBoundingClientRect();
+    box.className = "menu"; box.style.left = r.left + "px"; box.style.top = r.bottom + "px";
+    for (const it of items) {
+      if (!it) { box.appendChild(document.createElement("hr")); continue; }
+      const row = document.createElement("div");
+      row.innerHTML = `<span>${it[0]}</span><span>${it[1]}</span>`;
+      row.onclick = () => { closeMenu(); it[2](); };
+      box.appendChild(row);
+    }
+    document.body.appendChild(box); btn.classList.add("open"); openMenu = { box, btn };
+  };
+  for (const it of items) if (it && it[1]) KEYS[it[1]] = it[2];
+}
+window.addEventListener("keydown", ev => {
+  const typing = /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName), mod = ev.ctrlKey || ev.metaKey, k = ev.key;
+  const plain = k.length === 1 && /[a-z0-9]/i.test(k);           // a symbol's Shift depends on the keyboard layout: ignore it
+  const name = (mod ? "Ctrl+" : "") + (ev.shiftKey && (plain || k.length > 1) ? "Shift+" : "") + (k === " " ? "Space" : k === "Escape" ? "Esc" : k.length === 1 ? k.toUpperCase() : k);
+  if (!KEYS[name] || (typing && !mod && name !== "Esc") || !$("shade").hidden) return;
+  ev.preventDefault();
+  KEYS[name]();
+});
+document.addEventListener("click", ev => { closeMenu(); if (ev.detail) ev.target.closest("button")?.blur(); for (const [pop, btn] of [["gridpop", "gridBtn"], ["notesbox", "notes"]]) if (!$(pop).contains(ev.target) && ev.target !== $(btn) && !$(btn).contains(ev.target)) $(pop).hidden = true; });
+
+// ---- wiring
+const on = (id, fn) => { $(id).onclick = fn; };
+on("go", correct); on("find", findTones); on("whole", () => setWhole()); on("anom", () => setAnomalies()); on("addEv", addEvent); on("delEv", delEvent);
+on("play", togglePlay); on("export", exportDlg); on("guideBtn", toggleGuide); on("guideBtn2", toggleGuide); on("openBtn", openDemo);
+on("undoBtn", undo); on("redoBtn", redo); on("fitBtn", fit); on("corrBtn", toggleCorrected); on("panesBtn", togglePanes);
+on("snapBtn", () => { S.snap = !S.snap; refresh(); });
+on("quantBtn", () => { S.quant = !S.quant; refresh(); });
+on("zoomSel", () => S.sel && setView(...S.sel));
+on("gridBtn", () => { const r = $("gridBtn").getBoundingClientRect(); Object.assign($("gridpop").style, { left: r.left + "px", top: r.bottom + 4 + "px" }); $("gridpop").hidden = !$("gridpop").hidden; });
+on("notes", () => { $("notesbox").hidden = !$("notesbox").hidden; });
+on("more", () => { $("adv").hidden = !$("adv").hidden; $("more").textContent = ($("adv").hidden ? "▸" : "▾") + " Advanced settings"; });
+on("dlgCancel", () => { $("shade").hidden = true; });
+on("dlgOk", () => { $("shade").hidden = true; toast(`Exported ${$("fname").value} (${$("fmt").value}, ${$("bits2").value} bit). In the mock nothing is written.`); });
+on("resetPar", () => { S.par = { smooth_ms: 0, k_on: 4, k_off: 2, min_dur_ms: 100, gap_ms: 300, roll_ms: 150 }; for (const el of document.querySelectorAll("[data-par]")) if (el.dataset.par in S.par) el.value = S.par[el.dataset.par]; rebuild(); });
+for (const li of document.querySelectorAll("#start li")) li.onclick = openDemo;
+for (const el of document.querySelectorAll("[data-tool]")) el.onclick = () => setTool(el.dataset.tool);
+for (const el of document.querySelectorAll("[data-act]")) el.onclick = () => act(el.dataset.act);
+$("gridOn").onchange = ev => { S.grid.on = ev.target.checked; refresh(); };
+$("gridSnap").onchange = ev => { S.grid.snap = ev.target.checked; };
+for (const el of document.querySelectorAll("[data-grid]")) el.onchange = () => { S.grid[el.dataset.grid] = +el.value; draw(); };
+$("adv").addEventListener("change", ev => { const k = ev.target.dataset.par; if (k in S.par) { S.par[k] = +ev.target.value; rebuild(); } });
+$("loop").onchange = ev => { S.loop = ev.target.checked; };
+$("panel").addEventListener("change", ev => {
+  const d = ev.target.dataset;
+  if (ev.target.name === "src") { S.src = ev.target.value; if (S.play) playFrom(S.play.t, S.play.b); }
+  else if (ev.target.name === "specv") { if (ev.target.value === "corr" && !S.rend) toast("Press Correct first: there is no corrected preview yet."); else S.spec = ev.target.value; refresh(); }
+  else if (d.ref) { pushUndo(); S.refs[+d.ref].on = ev.target.checked; rebuild(); }
+  else if (d.ev) { pushUndo(); S.events[+d.ev].on = ev.target.checked; rebuild(); }
+  else if (d.time) { pushUndo(); S.events[+d.time].time = ev.target.checked; rebuild(); }
+  else if (ev.target.id === "timing") { pushUndo(); S.timing = ev.target.checked; for (const e of S.events) e.time = S.timing; rebuild(); }   // the box sets every stretch
+  else if (d.gain) { pushUndo(); S.events[+d.gain].gain = Math.max(0, Math.min(2, +ev.target.value || 0)); rebuild(); }
+});
+$("events").addEventListener("click", ev => {
+  const tr = ev.target.closest("tr[data-row]");
+  if (!tr || ev.target.tagName === "INPUT") return;
+  S.row = +tr.dataset.row; S.sel = [S.events[S.row].start, S.events[S.row].end]; refresh();
+});
+
+// ================================================================ mouse on the plots
+const nearest = (list, v, tol) => { let best = v; for (const u of list) if (Math.abs(u - v) < tol) { best = u; tol = Math.abs(u - v); } return best; };
+function snapC(p, c) {                             // a vertical position onto a guide (or a grid line)
+  if (!S.snap) return c;
+  return nearest(S.guides[p.id].concat(S.grid.snap && S.grid.on ? vGrid(p) : []), c, SNAP * (S.view[p.id][1] - S.view[p.id][0]) / (p.h - p.bottom));
+}
+function snapT(p, t) {
+  if (!S.snap) return t;
+  return nearest(S.guides.t.concat(S.grid.snap && S.grid.on ? tGrid() : []), t, SNAP * (S.view.t1 - S.view.t0) / (p.w - RUL));
+}
+const pos = (p, ev) => { const b = p.cv.getBoundingClientRect(); return { x: ev.clientX - b.left, y: ev.clientY - b.top }; };
+function grab(p, m) {                              // a guide or the edge of a stretch under the mouse
+  for (const [kind, list, at] of [["t", S.guides.t, v => X(p, v) - m.x], [p.id, S.guides[p.id], v => Y(p, v) - m.y]])
+    for (let i = 0; i < list.length; i++) if (Math.abs(at(list[i])) < 5) return { what: "guide", kind, i };
+  if (p.id === "dev") for (let i = 0; i < S.events.length; i++) for (const side of ["start", "end"])
+    if (Math.abs(X(p, S.events[i][side]) - m.x) < 5) return { what: "edge", i, side };
+  return null;
+}
+for (const p of Object.values(panes)) {
+  p.cv.addEventListener("mousedown", ev => {
+    if (S.stage < 1 || ev.button === 2) return;
+    const m = pos(p, ev), H = p.h - p.bottom, hit = S.tool === "P" ? null : grab(p, m);   // the pencil draws along guides, it does not move them
+    ev.preventDefault();
+    document.activeElement?.blur();                // or the keys would keep going to a field of the panel
+    if (m.x < RUL && m.y < H) { S.guides[p.id].push(cAt(p, m.y)); S.drag = { what: "guide", p, kind: p.id, i: S.guides[p.id].length - 1 }; }
+    else if (m.y >= H) { S.guides.t.push(tAt(p, m.x)); S.drag = { what: "guide", p, kind: "t", i: S.guides.t.length - 1 }; }
+    else if (ev.button === 1 || S.tool === "G") S.drag = { what: "pan", p, m, t0: S.view.t0, t1: S.view.t1, v: [...S.view[p.id]] };
+    else if (hit) { if (hit.what === "edge") pushUndo(); S.drag = { p, ...hit }; }
+    else if (S.tool === "T") S.drag = { what: "select", p, t: tAt(p, m.x) };
+    else if (S.tool === "Z") S.drag = { what: "zoom", p, a: tAt(p, m.x), b: null, out: ev.altKey };
+    else {                                         // pencil: a new stroke, or with Shift a straight segment from the last point
+      pushUndo();
+      S.drag = { what: "pencil", p, pts: [[snapT(p, tAt(p, m.x)), snapC(p, cAt(p, m.y))]], from: ev.shiftKey ? S.last : null };
+      applyStroke(S.drag);
+    }
+    draw();
+  });
+  p.cv.addEventListener("wheel", ev => {
+    if (S.stage < 1) return;
+    ev.preventDefault();
+    const m = pos(p, ev), k = ev.deltaY > 0 ? 1.25 : 0.8;
+    if (m.x < RUL) { const c = cAt(p, m.y), v = S.view[p.id]; S.view[p.id] = [c + (v[0] - c) * k, c + (v[1] - c) * k]; draw(); }
+    else zoomBy(k, tAt(p, m.x));
+  }, { passive: false });
+  p.cv.addEventListener("dblclick", ev => { const m = pos(p, ev); if (m.x < RUL) { S.view[p.id] = [...FULL[p.id]]; draw(); } else if (m.y >= p.h - p.bottom) setView(0, DUR); });
+  p.cv.addEventListener("mouseleave", () => { S.hover = null; });
+}
+window.addEventListener("mousemove", ev => {
+  if (S.stage < 1) return;
+  const d = S.drag, p = d ? d.p : Object.values(panes).find(q => { const b = q.cv.getBoundingClientRect(); return q.w && ev.clientY >= b.top && ev.clientY < b.bottom && ev.clientX >= b.left && ev.clientX < b.right; });
+  if (!p) return;
+  const m = pos(p, ev), H = p.h - p.bottom, t = tAt(p, m.x), c = S.tool === "P" || (d && d.what === "pencil") ? snapC(p, cAt(p, m.y)) : cAt(p, m.y);
+  if (!d) {                                        // the cursor says what a drag would do here
+    const h = S.tool === "P" ? null : grab(p, m);
+    p.cv.style.cursor = m.y >= H ? "col-resize" : m.x < RUL ? "row-resize" : !h ? CURSOR[S.tool] : h.kind === "t" || h.what === "edge" ? "col-resize" : "row-resize";
+  }
+  if (d) {
+    if (d.what === "guide") S.guides[d.kind][d.i] = d.kind === "t" ? t : cAt(p, m.y);
+    else if (d.what === "edge") { const e = S.events[d.i]; e[d.side] = d.side === "start" ? Math.max(0, Math.min(e.end - 0.1, snapT(p, t))) : Math.min(DUR, Math.max(e.start + 0.1, snapT(p, t))); rebuild(); }
+    else if (d.what === "select") S.sel = [snapT(p, Math.max(0, Math.min(d.t, t))), snapT(p, Math.min(DUR, Math.max(d.t, t)))];
+    else if (d.what === "zoom") d.b = Math.max(0, Math.min(DUR, t));
+    else if (d.what === "pencil") {                // the path between two mouse positions, pixel by pixel
+      const [t0, c0] = d.pts.at(-1), n = Math.max(1, Math.ceil(Math.abs(X(p, t) - X(p, t0))));
+      for (let k = 1; k <= n; k++) d.pts.push([t0 + (t - t0) * k / n, c0 + (c - c0) * k / n]);
+      applyStroke(d);
+    }
+    else if (d.what === "pan") {
+      const dt = (m.x - d.m.x) / (p.w - RUL) * (d.t1 - d.t0), s = Math.max(-d.t0, Math.min(DUR - d.t1, -dt)), dc = (m.y - d.m.y) / H * (d.v[1] - d.v[0]);
+      S.view.t0 = d.t0 + s; S.view.t1 = d.t1 + s; S.view[p.id] = [d.v[0] + dc, d.v[1] + dc];
+    }
+    if (d.what === "select") refresh(); else draw();
+  }
+  const i = idx(t);
+  $("readout").textContent = `t = ${t.toFixed(3)} s    ` + (p.id === "spec" ? `f = ${hz(c).toFixed(1)} Hz  (${c >= 0 ? "+" : ""}${c.toFixed(1)} cents from nominal)` : `deviation = ${c >= 0 ? "+" : ""}${c.toFixed(1)} cents`)
+    + `    correction = ${corr[i].toFixed(1)} cents${edited[i] ? "  (edited by hand)" : ""}`
+    + (S.tool === "P" ? `    pencil: ${S.quant ? `one point every ${+stepT(p).toPrecision(2)} s, ` : ""}1 pixel = ${((S.view[p.id][1] - S.view[p.id][0]) / H).toFixed(2)} cents` : "");
+});
+window.addEventListener("mouseup", ev => {
+  const d = S.drag;
+  S.drag = null;
+  if (!d) return;
+  if (d.what === "guide") {                        // dropped back on a ruler or outside the plots: removed
+    const b = d.p.cv.getBoundingClientRect(), x = ev.clientX - b.left, y = ev.clientY - b.top, low = S.devPane ? panes.dev : panes.spec;
+    const inside = x > RUL && x < d.p.w && (d.kind === "t" ? ev.clientY > panes.spec.cv.getBoundingClientRect().top && ev.clientY < low.cv.getBoundingClientRect().bottom - BOT : y > 0 && y < d.p.h - d.p.bottom);
+    if (!inside) S.guides[d.kind].splice(d.i, 1);
+  }
+  if (d.what === "select" && S.sel && S.sel[1] - S.sel[0] < 0.1) S.sel = null;
+  if (d.what === "zoom") { if (d.b != null && Math.abs(d.b - d.a) > 0.1) setView(Math.min(d.a, d.b), Math.max(d.a, d.b)); else zoomBy(d.out ? 2 : 0.5, d.a); }
+  if (d.what === "edge") S.events.sort((x, y) => x.start - y.start);
+  if (d.what === "pencil" || d.what === "edge" || d.what === "select") rebuild(); else draw();
+});
+window.addEventListener("resize", resize);
+refresh();
+resize();
+if (location.hash === "#check") (async () => {    // self-check: open app.html#check and read the title of the page
+  const left = () => rms(Array.from(truth, (v, i) => v - S.rend[i]));
+  openDemo(); await correct();
+  const whole = S.mode === "whole" && S.events.length === 1, before = left();
+  S.sel = [21.8, 23.5]; act("interp"); await correct();
+  const after = left();
+  undo(); const undone = !edited.some(Boolean);
+  setAnomalies();
+  const q = stepT(panes.dev), shaky = { p: panes.dev, from: null, pts: Array.from({ length: 400 }, (_, k) => [10 + k * 0.01, 20 + 3 * Math.sin(k * 1.7)]) };
+  pushUndo(); applyStroke(shaky);                  // 4 s drawn at 20 cents with a tremor of 3: points one step apart, tremor averaged out
+  const points = knot.reduce((n, v) => n + v, 0) === Math.round(13.99 / q) - Math.round(10 / q) + 1;
+  const steady = Array.from({ length: 150 }, (_, k) => Math.abs(corr[idx(10.5 + k * 0.02)] - 20)).every(v => v < 0.5);
+  document.title = `self-check ${whole && after < before / 3 && undone && S.events.length === 2 && points && steady ? "OK" : "FAILED"}: ${before.toFixed(2)} -> ${after.toFixed(2)} cents`;
+})();
+</script>
+</body>
+</html>

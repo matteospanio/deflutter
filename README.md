@@ -9,7 +9,9 @@ audio recordings.
 It needs a stable tone that was recorded together with the program: a pilot tone, mains hum, bias
 leakage, a test tone. deflutter tracks that tone and measures how far it deviates from its nominal
 frequency. It then pitch-corrects the whole recording by the same ratio, wherever the deviation
-occurred. The sample count and the timing of every event stay the same.
+occurred. The sample count and the timing of every event stay the same, unless you ask for the timing
+to be corrected too: the stretches you flag are then replayed at the right speed, and the file changes
+length.
 
 Processing is deterministic and runs on your computer: no AI, no machine learning, no cloud.
 
@@ -63,7 +65,8 @@ On Debian/Ubuntu: `sudo apt install libxcb-cursor0`. Fedora: `sudo dnf install x
 
 ### From source (any platform)
 
-You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/):
+You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/) and a Rust toolchain
+([rustup](https://rustup.rs/)): the signal-processing kernels are written in Rust and compiled on install.
 
 ```sh
 git clone https://github.com/matteospanio/deflutter.git
@@ -72,7 +75,7 @@ uv sync
 uv run deflutter
 ```
 
-With plain pip instead: `pip install .` then `deflutter`.
+With plain pip instead: `pip install .` then `deflutter` (Rust is needed here too).
 
 ## User guide
 
@@ -85,7 +88,8 @@ at 51 Hz. A tone that should be constant, a **reference**, shows that ratio dire
 1. tracks one or more references and estimates their nominal frequency `f0`;
 2. finds the time spans where they deviate (**anomalies**);
 3. checks that all references deviate *together* (otherwise the cause is not a speed change);
-4. divides every frequency by `r(t)` during the anomalies, without changing the duration.
+4. divides every frequency by `r(t)` during the anomalies, without changing the duration; or, for the
+   stretches flagged *Timing*, replays them at the right speed, which corrects their timing as well.
 
 ### The window
 
@@ -174,18 +178,28 @@ anomalies that are close together, and **Pre/post-roll** widens each one so the 
 out smoothly.
 
 Each anomaly gets a smooth correction profile (orange). **Smoothing** sets the time scale of that
-smoothing; *auto* lets the data decide.
+smoothing; *auto* removes only what the analysis window is too short to resolve.
+
+**Continuous wow: Flatten.** Detection looks for anomalies on an otherwise stable recording. When the
+speed wobbles all the time (no stable stretch), its thresholds grow with the wobble and it finds little
+or nothing; the status bar then suggests Flatten. **Flatten** corrects the whole selection (the whole
+file if nothing is selected) with one profile and no thresholds: the reference curve is simply
+flattened. Without a stable stretch, `f0` is the median speed, so the average speed is taken as
+correct; if you know the true frequency of the reference, type it in the *f0* column. **Keep drift**
+(off by default) leaves speed changes slower than the given time alone and corrects only the faster
+wow and flutter.
 
 The **Check** column tells you whether the anomaly really is a speed change:
 
 | Check | Meaning | Enabled by default |
 |---|---|---|
-| coherent (green) | All enabled references deviate by the same ratio, within **Coherence tol.** | yes |
+| coherent (green) | All enabled references follow the same deviation curve, within **Coherence tol.** | yes |
 | unverified (yellow) | Only one usable reference | only if no *fixed* tone contradicts it |
 | incoherent (red) | References disagree: probably not a speed change | no |
 
-Hover over a check to see each reference's deviation. You can still force an anomaly on with its
-checkbox or **Enable all**. Other edits:
+Hover over a check to see how far each reference is from the others. Flatten and Add from selection
+are enabled whatever the check says. You can still force an anomaly on with its checkbox or **Enable
+all**. Other edits:
 
 - drag the orange edges in the deviation plot, or type **Start**/**End**;
 - set **Intensity** (0–2 × the measured profile);
@@ -208,7 +222,7 @@ mirror the original drift, because the correction is global.
 
 | Setting | Meaning |
 |---|---|
-| FFT size, Overlap | Phase-vocoder resolution. 4096 with overlap 8 is a good default; larger FFT sizes suit tonal material, smaller ones transients. |
+| FFT size, Overlap | Phase-vocoder resolution. 4096 with overlap 8 is a good default at 44.1–96 kHz; at 192 kHz, 8192 gives the same time/frequency trade-off. Larger FFT sizes suit tonal material, smaller ones transients. |
 | Transient reset | Keeps attacks crisp by resetting the phase where a sudden onset occurs. |
 | Resync time | After each anomaly, the time over which the output glides back to the untouched original. |
 
@@ -265,6 +279,11 @@ audio file. If you move the file, deflutter asks you to locate it.
 - **No moving reference found.** The selection may lie entirely inside an anomaly. Widen it so it
   includes stable audio. Or double-click the drifting tone and type its nominal frequency in the *f0*
   column.
+- **The reference wobbles everywhere but few or no anomalies are detected.** That is continuous wow:
+  use **Flatten**.
+- **Long files.** A 30-minute file works, also at 192 kHz. The analysis keeps its spectrogram under
+  a fixed size, so on long selections it raises the hop (the status bar says so). Narrow **Band min /
+  max** around the references to keep a fine time resolution.
 - **A reference jumps to another tone.** Lower its *Search ±%*, or use the `blackmanharris` window.
 - **Fast flutter is not followed.** Use a smaller FFT size or hop in Analysis.
 - **The correction sounds phasey.** Try a larger correction FFT size, or overlap 16.
@@ -277,9 +296,14 @@ audio file. If you move the file, deflutter asks you to locate it.
   frame-by-frame peak tracking on the STFT, refined by parabolic interpolation. `f0` is a robust median
   over the stable frames. With several references, the per-frame median of their deviations is used.
 - **Detection.** Hysteresis thresholds on `|e|`, expressed in units of the MAD-based robust σ, plus
-  minimum duration, gap filling and pre/post-roll.
-- **Profile.** Each anomaly gets a smoothing-spline profile `ê(t)`, tapered to zero at its edges.
-  Then `r(t) = 1 + Σ intensity · ê(t)`.
+  minimum duration, gap filling and pre/post-roll. **Flatten** skips detection: one event covers the
+  selection.
+- **Profile.** Each anomaly gets a profile `ê(t)`: `e(t)` through a zero-phase low-pass (the frequency
+  response of a smoothing spline, at O(n) cost), optionally minus its slow part (*Keep drift*), tapered
+  to zero at its edges. Then `r(t) = 1 + Σ intensity · ê(t)`.
+- **Coherence.** Over each anomaly, every reference's RMS distance from the per-frame median of the
+  references must stay within the tolerance. Curves are compared, not averages: over a continuous wow
+  every reference averages about zero.
 - **Correction.** The frequency map is `f_out = f_in / r(t)`. It is applied by a phase vocoder that
   stays on the original frame grid:
   - each output bin takes the magnitude found at source bin `k·r`;
@@ -289,8 +313,12 @@ audio file. If you move the file, deflutter asks you to locate it.
   - stereo channels share one phase trajectory, so the stereo image is preserved.
 - **Resync.** After an anomaly, the accumulated phase offset fades out over the resync time. From then
   on the output is bit-identical to the input.
-- **Parallelism.** FFTs use all CPU cores. Separate anomalies are rendered in parallel worker
-  processes. Long operations run in the background and can be cancelled.
+- **Rust and parallelism.** The tone tracker and the whole phase vocoder (FFTs included) are written
+  in Rust (`native/`). The phase recursion is sequential by nature. The phase vocoder therefore runs as
+  a pipeline: while one core runs the recursion on one block of frames, the other cores analyse the
+  next block and synthesise the previous one. Reference tones are tracked in parallel. Everything
+  streams block by block, so memory does not grow with the length of an anomaly. Long operations run
+  in the background and can be cancelled.
 
 The design document this follows is the Italian *AFC Studio* project plan, not included in this
 repository.
@@ -301,7 +329,10 @@ repository.
   can exclude them from the estimate, but removing them would need a different, additive model.
 - Fast flutter is limited by the analysis window. The default 8192-point window is 85 ms at 96 kHz and
   170 ms at 48 kHz.
-- One long anomaly is rendered on a single core, at about 0.7 ms per frame.
+- The whole file is held in memory, twice once a preview is rendered (original and corrected): about
+  7 GB at the peak for 30 minutes of 192 kHz stereo.
+- Flatten has no stable stretch to learn the nominal speed from: it takes the median speed as correct
+  unless you type the true `f0`.
 - Not implemented yet:
   - a settings dialog;
   - manual control points on the profile;
@@ -311,22 +342,26 @@ repository.
 ## Development
 
 ```sh
-uv sync                                  # dependencies, including pytest
+uv sync                                  # dependencies + builds the Rust extension (needs cargo)
 uv run pytest -q                         # numerical tests on synthetic signals
-uv run python -m deflutter.audio demo/   # synthetic test WAVs: step, gaussian, ramp, multi, nonglobal
-uv run deflutter --smoke-test            # build the window without showing it, run a parallel render, exit
+uv run python -m deflutter.audio demo/   # synthetic test WAVs: step, gaussian, ramp, multi, wow, nonglobal
+uv run deflutter --smoke-test            # build the window without showing it, run a render, exit
 ```
 
-The code is in `deflutter/`:
+`uv sync` rebuilds the extension whenever a Rust file changes. Notes for contributors (and coding
+agents) are in [AGENTS.md](AGENTS.md).
 
-| Module | Contents |
+| Path | Contents |
 |---|---|
-| `analysis.py` | STFT, tracking, detection, profiles |
-| `correction.py` | Phase vocoder |
-| `audio.py` | Audio I/O and the synthetic signal generator |
-| `store.py` | SQLite and the cache |
-| `plot.py` | Spectrogram and deviation plots |
-| `ui.py` | Main window |
+| `deflutter/analysis.py` | STFT, tracking, detection, profiles |
+| `deflutter/correction.py` | Phase-vocoder render (calls the Rust kernel) |
+| `deflutter/audio.py` | Audio I/O and the synthetic signal generator |
+| `deflutter/store.py` | SQLite and the cache |
+| `deflutter/plot.py` | Spectrogram and deviation plots |
+| `deflutter/ui.py` | Main window |
+| `native/core` | `deflutter-core`: tone tracker and phase vocoder in pure Rust, no Python types |
+| `native/py` | PyO3 bindings: the `deflutter._native` module |
+| `tests/reference.py` | The original NumPy kernels, kept to check the Rust ones against |
 
 **Building a binary locally** (the same command CI uses; output in `dist/`):
 
@@ -362,11 +397,19 @@ workflow artifacts.
   - residual deviation reduced by 40–46 dB;
   - the sample count is unchanged, both channels are corrected and the stereo image is preserved;
   - renders are deterministic;
-  - when a single component deviates, the anomaly is flagged and not corrected automatically.
+  - when a single component deviates, the anomaly is flagged and not corrected automatically;
+  - continuous wow: detection finds no anomaly, Flatten reduces the deviation by more than 20 dB;
+  - the Rust tracker is bit-identical to the original NumPy one, and the Rust render agrees with it
+    within 1e-9.
 - **A real 96 kHz recording** (the one in the screenshots):
   - the two reference tones are found as *moving*, and the four machine tones as *fixed*;
   - all 4 anomalies are coherent across both references;
-  - the residual deviation drops from 63.4 to 0.6 cents RMS (−41 dB).
+  - the residual deviation drops from 63.4 to 0.6 cents RMS (−41 dB); with Flatten on the whole file,
+    from 40.9 to 0.3 cents RMS (−42 dB).
+- **A synthetic 10-minute 192 kHz stereo file with growing continuous wow** (laptop, Intel i5-1235U):
+  - detection only catches 46 fragments at the end;
+  - Flatten reduces the deviation from 12.3 to 0.17 cents RMS (−37 dB);
+  - times: analysis 9 s, render 34 s (about 100 s for 30 minutes), peak memory 3.6 GB.
 
 ## License
 
