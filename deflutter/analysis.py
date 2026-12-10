@@ -4,6 +4,9 @@ Deviations are relative: e(t) = f_obs(t) / f0 - 1, and the correction ratio is r
 NumPy/SciPy plus the Rust tracker (deflutter._native), no Qt, so the same code runs in GUI worker threads
 and in the tests. `progress` arguments are optional callables taking a 0..1 fraction; they may raise to
 cancel.
+
+By hand: the curve drawn with the pencil is a list of pieces, dict(pts=[[seconds, deviation], ...],
+f0), joined by straight segments (hand_curve, hand_cut, hand_draw, quantize, pencil_step).
 """
 import warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -167,28 +170,67 @@ def estimate_f0(f_obs, k_off=2.0):
     return float(np.median(f[stable])) if stable.any() else f0
 
 
-def hand_curve(points, t):
-    """A reference drawn by hand: straight segments through the control points [(seconds, Hz)],
-    evaluated on t; NaN outside them and with fewer than two points."""
+def hand_curve(pieces, t):
+    """What was drawn by hand, on the grid t: straight segments through the points [(seconds,
+    deviation)] of each piece, NaN where nothing was drawn. Where it is not NaN it replaces the measured
+    curve: the pencil traces the signal."""
     # ponytail: straight segments, rounded only by the profile smoothing; a spline if sparse
     # hand-drawn curves ever need to be smooth by themselves
-    p = np.array(sorted(map(tuple, points)), float).reshape(-1, 2)
-    if len(p) < 2:
-        return np.full(len(t), np.nan)
-    return np.interp(t, p[:, 0], p[:, 1], left=np.nan, right=np.nan)
+    e = np.full(len(t), np.nan)
+    for p in pieces:
+        pt = np.asarray(p["pts"], float)
+        i0, i1 = np.searchsorted(t, pt[0, 0]), np.searchsorted(t, pt[-1, 0], side="right")
+        e[i0:i1] = np.interp(t[i0:i1], pt[:, 0], pt[:, 1])
+    return e
 
 
-def hand_points(t, f_obs, smooth=0.0, tol=CENT / 2):
-    """Control points [[seconds, Hz]] for hand_curve that reproduce a tracked curve within `tol`
-    (relative), after the `smooth` seconds low-pass the profiles apply anyway. Douglas-Peucker on
-    the vertical distance: few points where the tone is steady, more where it bends."""
-    ok = np.isfinite(f_obs)
-    t, y = t[ok], f_obs[ok]
+def hand_cut(pieces, a, b):
+    """The pieces without what lies between a and b (seconds). A piece crossing a or b is cut there
+    and keeps its shape up to the cut."""
+    out = []
+    for p in pieces:
+        pt = np.asarray(p["pts"], float)
+        for lo, hi in ((pt[0, 0], min(a, pt[-1, 0])), (max(b, pt[0, 0]), pt[-1, 0])):  # before a, after b
+            if hi > lo:
+                ts = np.r_[lo, pt[(pt[:, 0] > lo) & (pt[:, 0] < hi), 0], hi]
+                out.append(dict(p, pts=np.c_[ts, np.interp(ts, pt[:, 0], pt[:, 1])].tolist()))
+    return out
+
+
+def hand_draw(pieces, pts, f0=None):
+    """The pieces with a new stroke [(seconds, deviation)] over them: it replaces whatever was drawn
+    in its time range. f0: the nominal frequency of the tone it was traced on, if any (see the UI)."""
+    pts = sorted(dict(map(tuple, pts)).items())  # one value per instant: the last one drawn
+    if len(pts) < 2:
+        return pieces
+    new = dict(pts=[list(map(float, p)) for p in pts], f0=f0)
+    return sorted(hand_cut(pieces, pts[0][0], pts[-1][0]) + [new], key=lambda p: p["pts"][0][0])
+
+
+def quantize(pts, step):
+    """A freehand stroke [(seconds, value)] as points one `step` apart, each the average of the stroke
+    around it: the tremor of the hand goes. Sorted by time."""
+    p = np.asarray(pts, float).reshape(-1, 2)
+    cells, inv = np.unique(np.rint(p[:, 0] / step), return_inverse=True)
+    return np.c_[cells * step, np.bincount(inv, p[:, 1]) / np.bincount(inv)]
+
+
+def pencil_step(px, floor=0.0, grid=0.0):
+    """Seconds between two points of the quantised pencil, px being the seconds in one pixel: the
+    grid's time step if one is set, else the round number (1, 2 or 5 times a power of ten) under 10
+    pixels, so zooming in lets one draw finer. Never under `floor` (the step of the curves)."""
+    mag = 10.0 ** np.floor(np.log10(10 * px))
+    return max(floor, grid or next((m * mag for m in (5, 2, 1) if m * mag <= 10 * px), mag))
+
+
+def hand_points(t, y, tol=CENT / 10):
+    """Points [[seconds, value]] whose straight segments reproduce the curve y(t) within `tol`.
+    Douglas-Peucker on the vertical distance: few points where the curve is steady, more where it
+    bends."""
+    ok = np.isfinite(y)
+    t, y = t[ok], y[ok]
     if len(t) < 2:
         return np.c_[t, y].tolist()
-    if smooth > 0:
-        y = _lowpass(y, float(np.median(np.diff(t))), 1 / (2 * np.pi * smooth))
-    tol *= float(np.median(y))
     keep = np.zeros(len(t), bool)
     keep[[0, -1]] = True
     stack = [(0, len(t) - 1)]

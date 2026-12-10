@@ -16,7 +16,6 @@ def main():
     QtCore.QLocale.setDefault(QtCore.QLocale.c())  # English UI: "." decimals everywhere
     app = QtWidgets.QApplication(sys.argv)
     app.setApplicationName("deflutter")
-    app.setStyle("Fusion")
     args = app.arguments()[1:]
     if "--smoke-test" in args:
         import numpy as np

@@ -1,6 +1,6 @@
 """Numerical tests on deterministic synthetic signals (doc §7): tracking, stability, detection, profile,
 correction, duration, determinism, the non-global case, export and persistence; plus one offscreen run
-of the window (one-button correction, a reference edited by hand, guides)."""
+of the window (one-button correction, the pencil and the actions on a selection, guides and grid)."""
 import os
 from functools import lru_cache
 
@@ -144,28 +144,43 @@ def test_continuous_wow_is_flattened():
     assert red > 20, (before, after)
 
 
-def test_hand_drawn_reference():
-    """A tracked curve turned into hand points: far fewer points, the same curve within half a cent."""
+def test_hand_layer_and_quantized_pencil():
+    """What is drawn by hand: pieces of straight segments that replace one another in time, a curve
+    reduced to few points, and a shaky freehand stroke quantized into steady ones."""
     p = pipeline("multi")
-    t, f_obs = p["t"], p["moving"][0]["f_obs"]
-    points = A.hand_points(t, f_obs)
-    f = A.hand_curve(points, t)
-    ok = np.isfinite(f) & np.isfinite(f_obs)
-    assert len(points) < len(t) / 10 and ok.mean() > 0.99
-    assert np.abs(f[ok] / f_obs[ok] - 1).max() < 1.05 * A.CENT / 2
-    # a line covers only the time between its first and last point; one point is no line at all
-    assert np.isnan(A.hand_curve([[6, 441], [5, 440]], t)[(t < 5) | (t > 6)]).all()
-    assert np.isnan(A.hand_curve(points[:1], t)).all()
+    t, e = p["t"], p["e"]
+    points = A.hand_points(t, e, A.CENT / 2)
+    drawn = A.hand_curve([dict(pts=points)], t)
+    assert len(points) < len(t) / 10 and np.abs(drawn - e).max() < 1.05 * A.CENT / 2
+    # a piece covers only the time between its first and last point; one point is no line at all
+    one = A.hand_draw([], [[6, 0.002], [5, 0.001]])
+    assert np.isnan(A.hand_curve(one, t)[(t < 5) | (t > 6)]).all() and A.hand_draw(one, [[5.5, 0.0]]) is one
+    # a new stroke replaces what it covers and cuts the rest there, keeping its shape up to the cut
+    two = A.hand_draw(one, [[5.5, 0.0], [7.0, 0.0]], f0=440.0)
+    assert [[q[0] for q in piece["pts"]] for piece in two] == [[5.0, 5.5], [5.5, 7.0]]
+    assert abs(two[0]["pts"][1][1] - 0.0015) < 1e-12 and two[1]["f0"] == 440.0
+    assert A.hand_cut(two, 5.25, 6.0)[1]["pts"][0] == [6.0, 0.0] and A.hand_cut(two, 0, 10) == []
+    # the pencil: 4 s drawn at 20 with a tremor of 3 -> points one step apart, the tremor averaged out
+    step = A.pencil_step(0.013)  # 13 ms in a pixel: the round number under 10 pixels
+    q = A.quantize([[10 + k * 0.01, 20 + 3 * np.sin(k * 1.7)] for k in range(400)], step)
+    assert step == 0.1 and np.allclose(np.diff(q[:, 0]), 0.1) and np.abs(q[1:-1, 1] - 20).max() < 0.5
+    assert A.pencil_step(0.013, grid=0.25) == 0.25 and A.pencil_step(1e-5, floor=0.01) == 0.01
     assert [A.auto_params(sr)["n_fft"] for sr in (44100, 48000, 96000, 192000)] == [4096, 4096, 8192, 16384]
 
 
 def test_window_corrects_in_one_click_and_by_hand(tmp_path):
-    """The window, offscreen: Correct from nothing, then a reference edited by hand, a drawn one, guides."""
+    """The window, offscreen: Correct from nothing, timing, then by hand (the actions on a selection and
+    the pencil on both plots), guides and grid, and a file corrected by hand alone."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")  # skipped where Qt cannot load (no libEGL)
-    from deflutter.ui import MainWindow
+    from PySide6.QtCore import QPointF
+
+    from deflutter.ui import MainWindow, _Stream
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    # playback: the audio sink asks how much is left before it reads, and stops at once on a 0
+    stream = _Stream(lambda a, b: np.zeros((b - a, 2), np.float32), 1000, 0, 1000, SR, SR, 2)
+    assert stream.bytesAvailable() == 4000 and len(stream.read(4000)) == 4000 and stream.bytesAvailable() == 0
     sf.write(tmp_path / "wow.wav", audio.synth(audio.PROFILES["wow"]), SR, subtype="PCM_24")
     win = MainWindow(data_dir=tmp_path / "data")
     win._warn = pytest.fail
@@ -195,29 +210,86 @@ def test_window_corrects_in_one_click_and_by_hand(tmp_path):
     assert sf.info(str(tmp_path / "timed.wav")).frames == len(win.y) and win.tmap is not None
     win._set_param("timing", False)
 
-    win.tracks_table.selectRow(0)
-    win._edit_by_hand()
-    tr = win.state["tracks"][0]
-    assert tr["kind"] == "by hand" and win.plot.draw and "Edited" in win.residual_label.text()
-    moved = [[a, b * 1.001] for a, b in tr["points"]]
-    win._points_edited(0, moved)
-    assert win.state["tracks"][0]["points"] == moved
-    win.undo()
-    assert win.state["tracks"][0]["points"] != moved
+    # select + action: a straight line across the selection, then the selection out of what is corrected
+    at = lambda sec: win.e_comb[np.searchsorted(t, sec)]  # noqa: E731
+    win._selection_changed((8.0, 9.0))
+    win._act("interp")
+    ends = np.interp([8.0, 9.0], t, win.e_meas)
+    assert len(win.state["hand"]) == 1 and "Edited" in win.residual_label.text()
+    assert abs(at(8.5) - np.interp(t[np.searchsorted(t, 8.5)], [8.0, 9.0], ends)) < 1e-9
+    win._act("smooth")
+    assert len(win.state["hand"]) == 1 and len(win.state["hand"][0]["pts"]) > 2
+    win._act("none")
+    assert [(ev["start"], ev["end"]) for ev in win.state["events"]] == [(0.0, 8.0), (9.0, 20.0)]
+    assert not win.state["hand"]
+    for _ in range(3):
+        win.undo()
+    assert not win.state["hand"] and len(win.state["events"]) == 1
+    n = len(win.undo_stack)
+    win._act("reset")  # nothing drawn there: nothing changes, nothing to undo
+    assert len(win.undo_stack) == n
 
+    # the pencil on the deviation plot, through the plot: a shaky stroke, one point per step of the grid
+    win.resize(1400, 900)
+    win.show()
+    app.processEvents()
+    win._set_tool("P")
+    win._set_param("grid_t", 0.5)
+    assert win.plot.tool == "P" and win.plot.pencil_step() == 0.5
+    for k in range(101):
+        win.plot._inked(1, QPointF(5 + k * 0.01, 10 + np.sin(k)), k == 100, False)
+    piece = win.state["hand"][0]
+    assert [a for a, _ in piece["pts"]] == [5.0, 5.5, 6.0] and abs(A.cents(at(5.5)) - 10) < 0.5
+    win._stroke("dev", [[7.0, 0.0]], True)  # Shift+click: a straight line from the last point
+    assert len(win.state["hand"]) == 2 and abs(at(6.5) - piece["pts"][-1][1] / 2) < 1e-4
+    assert len(win.state["events"]) == 1  # drawn inside the stretch: nothing to add
+
+    # on the spectrogram: over a reference it is read against that nominal frequency...
+    f0 = min(win.state["tracks"], key=lambda tr: abs(tr["f0"] - 3000))["f0"]
+    win._stroke("spec", [[10.0, 3003.0], [11.0, 3003.0]], False)
+    assert abs(at(10.5) - (3003 / f0 - 1)) < 1e-9 and win.state["hand"][-1]["f0"] == f0
+    # ... and far from any line it is a tone of its own, whose nominal frequency can then be moved
     n = len(win.state["tracks"])
-    for point in ((5.0, 6000.0), (9.0, 6010.0), (7.0, 6030.0)):  # far from any line: a new one
-        win._point_added(*point)
+    win._stroke("spec", [[12.0, 6000.0], [12.5, 6030.0], [13.0, 6000.0]], False)
     drawn = win.state["tracks"][-1]
-    assert len(win.state["tracks"]) == n + 1 and drawn["drawn"] and [a for a, _ in drawn["points"]] == [5.0, 7.0, 9.0]
-    win._flatten()
-    win.correct()  # a drawn tone cannot be re-tracked, the tracked ones still measure the result
+    assert len(win.state["tracks"]) == n + 1 and drawn["drawn"] and drawn["kind"] == "by hand" and drawn["f0"] == 6000.0
+    win._set_f0(drawn, 6010.0)
+    piece = win.state["hand"][-1]
+    assert piece["f0"] == 6010.0 and abs(6010 * (1 + piece["pts"][1][1]) - 6030) < 1e-9  # the line stays on the tone
+    win.correct()  # what was drawn is not measured, the rest still is
     win.wait_idle()
-    assert win.e_after is not None and np.isfinite(win.y).all()
+    assert win.e_after is not None and np.isfinite(win.y).all() and "drawn by hand" in win.residual_label.text()
 
+    # guides and grid: both snap
+    win._set_tool("T")
     win.plot._add_guide("t", 5.0)
+    win.plot._add_guide("c", 12.0)
     win.plot._guides_edited()
-    assert win.state["guides"]["t"] == [5.0] and win.plot._snap("t", 5.0 + 1e-6) == 5.0
+    assert win.state["guides"] == dict(f=[], t=[5.0], c=[12.0]) and win.plot._snap("t", 5.0 + 1e-6) == 5.0
+    win._set_param("grid_snap", True)
+    assert win.plot._snap("t", 7.5 + 1e-6) == 7.5 and win.plot._snap("c", 12.01) == 12.0
+    win._set_param("snap", False)
+    assert win.plot._snap("t", 7.5 + 1e-6) != 7.5
+    win._set_param("dev_pane", False)
+    assert not win.plot.dev.isVisible()
+    win._set_param("dev_pane", True)
+
+    # by hand and nothing else: no tones are searched for, Correct renders the drawing alone
+    prof = audio.PROFILES["gaussian"]
+    sf.write(tmp_path / "dip.wav", audio.synth(prof), SR, subtype="PCM_24")
+    win.new_project(tmp_path / "dip.wav")
+    win.wait_idle()
+    trace = np.arange(4.0, 16.01, 0.25)
+    win._stroke("spec", np.c_[trace, 3000 * prof(trace)].tolist(), False)
+    win._guide_as_f0(3000.0)  # where the tone should be: the trace stays on the tone
+    win.correct()
+    win.wait_idle()
+    assert win.ana is None and win.state["analysis"] is None and [tr["kind"] for tr in win.state["tracks"]] == ["by hand"]
+    assert [ev["status"] for ev in win.state["events"]] == ["by hand"] and "No tracked tone" in win.residual_label.text()
+    t, f, db = A.stft_db(win.x[:, 0], SR, N_FFT, HOP, fmin=20)
+    before = A.track(f, db, 3000)[0] / 3000 - 1
+    after = A.track(f, A.stft_db(win.y[:, 0], SR, N_FFT, HOP, fmin=20)[2], 3000)[0] / 3000 - 1
+    assert A.residual(t, before, after, [(5.0, 15.0)])[2] > 20
     win.close()
     app.processEvents()
 
