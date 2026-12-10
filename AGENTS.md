@@ -60,11 +60,15 @@ snap's GSettings schemas. Any GTK3 app started from there, including Qt's gtk3 t
 VS Code snap, plus `QT_QPA_PLATFORM=offscreen`), look at the pictures, and commit them. It needs a
 window of 1500×900: the toolbar takes about 1480 px, and on a narrower window its last buttons
 (*Corrected*, zoom out full) go into the » popup. CI builds with `uv run --locked --only-group docs`,
-which installs that group and not the app. GitHub Pages must be switched on once: Settings → Pages → Source: GitHub
-Actions. The site is expected at <https://matteospanio.github.io/deflutter/>.
+which installs that group and not the app. The site is <https://matteospanio.github.io/deflutter/>
+(GitHub Pages, source: GitHub Actions, switched on on 2026-12-10).
 
 To release: bump the version in `pyproject.toml` and `deflutter/__init__.py`, then push a `vX.Y.Z` tag.
 CI tests, builds the four binaries, smoke-tests them and publishes them. GitHub runners ship Rust.
+The test job installs Qt's runtime libraries (libEGL and the others), so the test of the window runs
+there; without them it is skipped (`importorskip(..., exc_type=ImportError)`: from pytest 9 an
+`ImportError` is no longer a reason to skip by itself). Before tagging, run the CI workflow by hand on
+`main` (*Run workflow*): it builds and smoke-tests the four binaries without releasing them.
 
 ## Invariants (do not break)
 

@@ -172,7 +172,8 @@ def test_window_corrects_in_one_click_and_by_hand(tmp_path):
     """The window, offscreen: Correct from nothing, timing, then by hand (the actions on a selection and
     the pencil on both plots), guides and grid, and a file corrected by hand alone."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    QtWidgets = pytest.importorskip("PySide6.QtWidgets")  # skipped where Qt cannot load (no libEGL)
+    # skipped where Qt cannot load (no libEGL): an ImportError, which importorskip no longer takes by itself
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
     from PySide6.QtCore import QPointF
 
     from deflutter.ui import MainWindow, _Stream
