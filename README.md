@@ -1,6 +1,7 @@
 # deflutter
 
 [![CI](https://github.com/matteospanio/deflutter/actions/workflows/ci.yml/badge.svg)](https://github.com/matteospanio/deflutter/actions/workflows/ci.yml)
+[![Docs](https://github.com/matteospanio/deflutter/actions/workflows/docs.yml/badge.svg)](https://matteospanio.github.io/deflutter/)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
 **deflutter** is a desktop app that corrects frequency drift (wow, flutter, tape-speed anomalies) in
@@ -179,7 +180,7 @@ uv run --with pyinstaller pyinstaller --noconfirm --windowed --onefile --name de
 2. Push a tag:
 
    ```sh
-   git tag v0.1.0 && git push origin v0.1.0
+   git tag v0.2.0 && git push origin v0.2.0
    ```
 
 The [CI workflow](.github/workflows/ci.yml) then does the rest:
